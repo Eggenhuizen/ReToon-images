@@ -3304,6 +3304,7 @@ void dash_load(void)
 	if (!file_value(UI_CONF, "columns", buf, sizeof(buf)))
 		std_columns = LV_CLAMP(1, atoi(buf), 4);
 	/* too slow on a Toon 1 to look smooth, so off there unless chosen */
+	bool icons_only = !file_value(UI_CONF, "nav_icons_only", buf, sizeof(buf)) && !strcmp(buf, "1");
 	if (file_value(UI_CONF, "page_anim", buf, sizeof(buf)))
 		page_anim = !is_toon1();
 	else
@@ -3343,7 +3344,7 @@ void dash_load(void)
 			break;
 		}
 		b = lv_button_create(nav);
-		lv_obj_set_size(b, S(96), BAR_H - S(8));
+		lv_obj_set_size(b, S(icons_only ? 64 : 96), BAR_H - S(8));
 		lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_STATE_CHECKED);
 		lv_obj_set_style_bg_opa(b, 60, LV_STATE_CHECKED);
@@ -3352,12 +3353,16 @@ void dash_load(void)
 		lv_obj_set_style_pad_all(b, 0, 0);
 		lv_obj_add_event_cb(b, on_nav, LV_EVENT_CLICKED, (void *)(intptr_t)nviews);
 		l = text(b, i_mid, C_TEXT, mdi(icon, "mdi:view-dashboard"));
-		lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
-		l = text(b, f_small, C_MUTED, title ? title : "");
-		lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
-		lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-		lv_obj_set_width(l, S(92));
-		lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
+		if (icons_only) {
+			lv_obj_center(l);
+		} else {
+			lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
+			l = text(b, f_small, C_MUTED, title ? title : "");
+			lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+			lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+			lv_obj_set_width(l, S(92));
+			lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
+		}
 		navbtn[nviews] = b;
 
 		page = new_page(content, SCREEN_H - BAR_H);

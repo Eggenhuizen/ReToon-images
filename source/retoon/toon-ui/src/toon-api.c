@@ -521,6 +521,7 @@ static void settings(void)
 	js("off_to", v(ui, "off_to"), 0);
 	js("home_auto", v(ui, "home_auto"), 0);
 	js("home_after", v(ui, "home_after"), 0);
+	js("nav_icons_only", v(ui, "nav_icons_only"), 0);
 	/* not set: on, except on a Toon 1 (too slow to slide smoothly) */
 	if (*v(ui, "page_anim")) {
 		js("page_anim", v(ui, "page_anim"), 0);

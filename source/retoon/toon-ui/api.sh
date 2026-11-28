@@ -256,6 +256,7 @@ case "$REQUEST_METHOD $PATH_INFO" in
 "brightness":"$(esc "$(val $DIR/ui.conf brightness)")","dim_after":"$(esc "$(val $DIR/ui.conf dim_after)")",
 "dim_level":"$(esc "$(val $DIR/ui.conf dim_level)")","dim_grey":"$(esc "$(val $DIR/ui.conf dim_grey)")",
 "home_auto":"$(esc "$(val $DIR/ui.conf home_auto)")","home_after":"$(esc "$(val $DIR/ui.conf home_after)")",
+"nav_icons_only":"$(esc "$(val $DIR/ui.conf nav_icons_only)")",
 "page_anim":"$(esc "$(v=$(val $DIR/ui.conf page_anim); [ -n "$v" ] || { grep -q 'Toon 1' /proc/device-tree/model 2>/dev/null && v=0 || v=1; }; echo $v)")",
 "thermostat_buttons":"$(esc "$(val $DIR/ui.conf thermostat_buttons)")",
 "sleep_off":"$(esc "$(val $DIR/ui.conf sleep_off)")","off_from":"$(esc "$(val $DIR/ui.conf off_from)")",
@@ -265,7 +266,7 @@ JSON
 	rm -f $T
 	;;
 "POST /settings/ui")
-	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim thermostat_buttons \
+	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim nav_icons_only thermostat_buttons \
 		sleep_off off_from off_to
 	ok
 	;;
