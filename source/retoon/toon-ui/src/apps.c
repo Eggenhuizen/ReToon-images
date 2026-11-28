@@ -216,7 +216,7 @@ static lv_obj_t *el_obj(JSContext *ctx, JSValueConst this)
 
 static uint32_t color_of(JSContext *ctx, JSValueConst v, uint32_t def)
 {
-	static const struct { const char *n; uint32_t c; } names[] = {
+	const struct { const char *n; uint32_t c; } names[] = {
 		{ "text", C_TEXT }, { "muted", C_MUTED }, { "accent", C_ACCENT },
 		{ "ok", C_OK }, { "warn", C_WARN }, { "bad", C_BAD }, { "card", C_CARD },
 		{ "background", C_BG },

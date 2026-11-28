@@ -36,6 +36,10 @@ const NL = {
   'Show my dashboards': 'Mijn dashboards tonen', 'Close': 'Sluiten', 'Brightness': 'Helderheid',
   'Normal brightness (%)': 'Normale helderheid (%)', 'Dim after (seconds, 0 = never)': 'Dimmen na (seconden, 0 = nooit)',
   'Dimmed brightness (%)': 'Gedimde helderheid (%)', 'Screen off at night': 'Scherm uit in de nacht', 'Page behaviour': 'Gedrag van de pagina\'s', 'Other': 'Overig', 'Instead of dimming, the screen goes off after the dim time (half a minute when it does not dim). A touch wakes it.': 'In plaats van dimmen gaat het scherm na de dimtijd uit (na een halve minuut als het niet dimt). Een aanraking maakt het wakker.', 'Screen off while the thermostat is on Sleep': 'Scherm uit als de thermostaat op Slapen staat', 'Screen off from': 'Scherm uit van', 'until': 'tot', 'Grey instead of colour while dimmed': 'Grijs in plaats van kleur als het scherm gedimd is',
+  'Theme': 'Thema', 'Dashboard theme': 'Dashboardthema', 'Theme mode': 'Themastand', 'Day': 'Dag', 'Night': 'Nacht', 'Automatic': 'Automatisch',
+  'Automatic follows Home Assistant’s sun state when available and uses these local times otherwise.': 'Automatisch volgt indien beschikbaar de zonnestatus van Home Assistant en gebruikt anders deze lokale tijden.',
+  'Day starts at': 'Dag begint om', 'Night starts at': 'Nacht begint om', 'Day palette': 'Dagpalet', 'Night palette': 'Nachtpalet',
+  'Card background': 'Kaartachtergrond', 'Accent color': 'Accentkleur',
   'Go back to the home page when the screen is not touched': 'Terug naar de startpagina als het scherm niet wordt aangeraakt', 'Go back after (seconds)': 'Terug na (seconden)', 'Slide the pages when swiping': "Pagina's laten schuiven bij vegen",
   'Presets and week program under the thermostat': 'Standen en weekprogramma onder de thermostaat',
   'Off: the thermostat shows only the dial, and the week program is switched off. Set the temperature on the dial or from Home Assistant.':

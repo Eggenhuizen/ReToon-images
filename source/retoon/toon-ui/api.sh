@@ -255,6 +255,17 @@ case "$REQUEST_METHOD $PATH_INFO" in
 "broker_listening":"$(esc "$(cut -d' ' -f2 /run/toon/broker.ips 2>/dev/null | tr '\n' ' ')")",
 "brightness":"$(esc "$(val $DIR/ui.conf brightness)")","dim_after":"$(esc "$(val $DIR/ui.conf dim_after)")",
 "dim_level":"$(esc "$(val $DIR/ui.conf dim_level)")","dim_grey":"$(esc "$(val $DIR/ui.conf dim_grey)")",
+"theme_mode":"$(esc "$(val $DIR/ui.conf theme_mode)")",
+"theme_day_from":"$(esc "$(val $DIR/ui.conf theme_day_from)")",
+"theme_night_from":"$(esc "$(val $DIR/ui.conf theme_night_from)")",
+"theme_day_bg":"$(esc "$(val $DIR/ui.conf theme_day_bg)")",
+"theme_day_card":"$(esc "$(val $DIR/ui.conf theme_day_card)")",
+"theme_day_text":"$(esc "$(val $DIR/ui.conf theme_day_text)")",
+"theme_day_accent":"$(esc "$(val $DIR/ui.conf theme_day_accent)")",
+"theme_night_bg":"$(esc "$(val $DIR/ui.conf theme_night_bg)")",
+"theme_night_card":"$(esc "$(val $DIR/ui.conf theme_night_card)")",
+"theme_night_text":"$(esc "$(val $DIR/ui.conf theme_night_text)")",
+"theme_night_accent":"$(esc "$(val $DIR/ui.conf theme_night_accent)")",
 "home_auto":"$(esc "$(val $DIR/ui.conf home_auto)")","home_after":"$(esc "$(val $DIR/ui.conf home_after)")",
 "page_anim":"$(esc "$(v=$(val $DIR/ui.conf page_anim); [ -n "$v" ] || { grep -q 'Toon 1' /proc/device-tree/model 2>/dev/null && v=0 || v=1; }; echo $v)")",
 "thermostat_buttons":"$(esc "$(val $DIR/ui.conf thermostat_buttons)")",
@@ -266,6 +277,7 @@ JSON
 	;;
 "POST /settings/ui")
 	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim thermostat_buttons \
+		theme_mode theme_day_from theme_night_from theme_day_bg theme_day_card theme_day_text theme_day_accent theme_night_bg theme_night_card theme_night_text theme_night_accent \
 		sleep_off off_from off_to
 	ok
 	;;

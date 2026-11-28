@@ -39,18 +39,35 @@ extern int screen_w, screen_h;
 #define BAR_H		S(70)	/* the bar at the bottom: pages left, clock and status right */
 #define STATUS_W	S(252)
 
-#define C_BG		0x000000
-#define C_SIDEBAR	0x151a23
-#define C_CARD		0x1c222d
-#define C_CARD_HI	0x283040
-#define C_TEXT		0xe9edf3
-#define C_MUTED		0x8c96a8
-#define C_ACCENT	0x4da3ff
-#define C_SEL		0x193550	/* a thermostat's chosen preset */
-#define C_SEL_TEXT	0xa6d7ff
-#define C_OK		0x4caf50
-#define C_WARN		0xffb300
-#define C_BAD		0xef5350
+enum ui_color {
+	UI_COLOR_BG,
+	UI_COLOR_SIDEBAR,
+	UI_COLOR_CARD,
+	UI_COLOR_CARD_HI,
+	UI_COLOR_TEXT,
+	UI_COLOR_MUTED,
+	UI_COLOR_ACCENT,
+	UI_COLOR_SEL,
+	UI_COLOR_SEL_TEXT,
+	UI_COLOR_OK,
+	UI_COLOR_WARN,
+	UI_COLOR_BAD,
+	UI_COLOR_COUNT
+};
+extern uint32_t ui_colors[UI_COLOR_COUNT];
+
+#define C_BG (ui_colors[UI_COLOR_BG])
+#define C_SIDEBAR (ui_colors[UI_COLOR_SIDEBAR])
+#define C_CARD (ui_colors[UI_COLOR_CARD])
+#define C_CARD_HI (ui_colors[UI_COLOR_CARD_HI])
+#define C_TEXT (ui_colors[UI_COLOR_TEXT])
+#define C_MUTED (ui_colors[UI_COLOR_MUTED])
+#define C_ACCENT (ui_colors[UI_COLOR_ACCENT])
+#define C_SEL (ui_colors[UI_COLOR_SEL])
+#define C_SEL_TEXT (ui_colors[UI_COLOR_SEL_TEXT])
+#define C_OK (ui_colors[UI_COLOR_OK])
+#define C_WARN (ui_colors[UI_COLOR_WARN])
+#define C_BAD (ui_colors[UI_COLOR_BAD])
 
 /* fonts (main.c) */
 extern lv_font_t *f_small, *f_body, *f_head, *f_mid, *f_big;
