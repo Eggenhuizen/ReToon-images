@@ -68,6 +68,12 @@ The screen shows each card at exactly its cells. A new card goes where its
 empty cell was clicked, or with **+ Card** in the first free place: a
 quarter of the page for a tile, half for other cards.
 
+**Copies:** "Duplicate page" (with the page's name and icon) copies a page
+with all its cards, as "Copy of …". On a card, ⧉ makes a copy on the same
+page and ↗ copies it to another page, also to the dimmed home page when it
+fits there; a copy keeps its place when that is free, and otherwise goes to
+the first free place.
+
 ### The dimmed home page
 
 "Different page when the screen is dimmed" under the home page's name (the

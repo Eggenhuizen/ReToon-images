@@ -19,6 +19,13 @@ was unusably slow. The native screen idles at a few percent.
   bottom.)
   Under Screen, Other, "Show only icons in the navigation bar" leaves out
   the page names under the buttons.
+- **Pages opened from a card:** in the page editor, "Not in the navigation
+  bar, only opened from a card" keeps a page out of the bar and out of the
+  swipes (a subview, as Home Assistant calls it). A tile with "Open a page"
+  under "When tapped" opens it: a fault indicator on the home page that
+  opens a page with the details, for example. Back with a button in the
+  bar, or by itself to the home page when the screen is not touched (Screen,
+  Other).
 - **Theme** (web interface, Screen, Theme): Night is the dark look ReToon
   always had, Day a light one. Automatic switches between them with the sun
   in Home Assistant (`sun.sun`), and with two times of your own (day from,
@@ -36,6 +43,10 @@ was unusably slow. The native screen idles at a few percent.
   approach on a Toon 2) wakes it as usual. When Sleep or the times end
   while the screen is off, it goes to the normal dimmed brightness without
   waking.
+- **Screen off from Home Assistant:** the light "Display" of the Toon in
+  Home Assistant switches the screen off, for example in a bedtime scene or
+  when nobody is home. A touch wakes it again, to the normal brightness, and
+  that touch presses nothing.
 - **Tiles:** a tap switches lights, switches, fans and input booleans, runs
   scenes and scripts, presses buttons and toggles media playback. Locks,
   covers and alarms are not switched by a plain tap.
@@ -153,6 +164,13 @@ tile high, and every card has its place in it, `position` with `x` and `y`
 
 `dimmed` in the first page (the home page) is the page shown while the
 screen is dimmed: the whole screen, 8 rows, no bar.
+
+A page with `"subview": true` is not in the bar and is skipped by a swipe;
+a tile with `"tap_action": { "action": "navigate", "navigation_path":
+"/details" }` opens the page with `"path": "details"`. As in Home
+Assistant, only the last part of `navigation_path` counts
+(`/lovelace/details` works too), and a number there opens the page with
+that number, counted from 0. The home page is never a subview.
 
 Without that file the pages from `/usr/share/toon/default-dashboard.json` are
 shown. The file is watched: saving it rebuilds the screen.
