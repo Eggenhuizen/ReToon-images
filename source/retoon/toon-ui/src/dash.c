@@ -3480,7 +3480,7 @@ void dash_load(void)
 		dimpage = new_page(lv_obj_get_parent(content), SCREEN_H);
 		lv_obj_set_style_pad_ver(dimpage, LV_MAX(0, (SCREEN_H - ROW_H(DIM_ROWS)) / 2), 0);
 		/* over the pages: covered where it has no cards */
-		lv_obj_set_style_bg_color(dimpage, lv_color_hex(C_BG), 0);
+		lv_obj_set_style_bg_color(dimpage, lv_color_black(), 0);
 		lv_obj_set_style_bg_opa(dimpage, LV_OPA_COVER, 0);
 		lv_obj_add_flag(dimpage, LV_OBJ_FLAG_HIDDEN);
 		page_rows = DIM_ROWS;

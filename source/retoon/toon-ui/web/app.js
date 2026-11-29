@@ -1866,6 +1866,10 @@ const saveUi = async ev => {
 $('#f-ui').onsubmit = saveUi;
 $('#f-home').onsubmit = saveUi;
 $('#f-off').onsubmit = saveUi;
+$('#screen-off-now').onclick = async () => {
+  try { await api('ui', 'screen off\n'); say('Screen off. Touch the Toon to turn it back on.', 'ok'); }
+  catch (e) { fail(e); }
+};
 $('#f-theme').onsubmit = saveUi;
 $('#f-pw').onsubmit = async ev => {
   ev.preventDefault();

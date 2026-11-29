@@ -415,6 +415,21 @@ static struct {
 	bool active;
 } inj;
 
+static lv_indev_t *injected_touch;
+static lv_obj_t *screen_off_cover;
+static bool screen_off_requested, screen_wake_requested;
+
+static void wake_on_touch(lv_event_t *ev)
+{
+	(void)ev;
+	lv_indev_t *input = lv_indev_active();
+
+	if (!input || input == injected_touch)
+		return;
+	lv_indev_wait_release(input);
+	screen_wake_requested = true;
+}
+
 static void inject_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
 	uint32_t el = now_ms() - inj.t0;
@@ -444,6 +459,10 @@ static void command(char *line)
 	/* a notification wakes the screen only when it asks to */
 	if (!strncmp(line, "notify ", 7)) {
 		notify_command(line + 7);
+		return;
+	}
+	if (!strcmp(line, "screen off")) {
+		screen_off_requested = true;
 		return;
 	}
 	lv_display_trigger_activity(NULL);
@@ -560,6 +579,7 @@ static void dim_poll(void)
 	static uint32_t t_conf;
 	static struct timespec mt_conf = { -1, 0 };
 	static int dim_after, dim_level = 10, saved = -1, normal = -1;
+	static int screen_restore_level;
 	static int home_after = 10;	/* back to the home page after; 0 = stay */
 	static bool dim_grey;
 	static int seen = -1;		/* the backlight at the last look */
@@ -572,6 +592,45 @@ static void dim_poll(void)
 	uint32_t idle = lv_display_get_inactive_time(NULL), now = now_ms();
 	struct stat sb;
 	char buf[32];
+
+	if (screen_off_requested) {
+		screen_off_requested = false;
+		if (!screen_off_cover) {
+			int level = saved >= 0 ? saved : backlight_get();
+
+			screen_restore_level = level > 0 ? level : normal > 0 ? normal : 80;
+			screen_off_cover = lv_obj_create(lv_layer_top());
+			lv_obj_remove_style_all(screen_off_cover);
+			lv_obj_set_size(screen_off_cover, SCREEN_W, SCREEN_H);
+			lv_obj_set_style_bg_color(screen_off_cover, lv_color_black(), 0);
+			lv_obj_set_style_bg_opa(screen_off_cover, LV_OPA_COVER, 0);
+			lv_obj_remove_flag(screen_off_cover, LV_OBJ_FLAG_SCROLLABLE);
+			lv_obj_add_flag(screen_off_cover, LV_OBJ_FLAG_CLICKABLE);
+			lv_obj_add_event_cb(screen_off_cover, wake_on_touch, LV_EVENT_PRESSED, NULL);
+			backlight_set(0);
+		}
+	}
+	if (screen_off_cover) {
+		if (!screen_wake_requested) {
+			/* Keep the bezel dark even if a remote command raises the backlight. */
+			if (now - t_bl >= 250) {
+				t_bl = now;
+				if (backlight_get() > 0)
+					backlight_set(0);
+			}
+			return;
+		}
+		screen_wake_requested = false;
+		lv_obj_delete(screen_off_cover);
+		screen_off_cover = NULL;
+		backlight_set(screen_restore_level);
+		set_grey(false);
+		dash_dim(false);
+		saved = seen = -1;
+		raised_at = now;
+		lv_display_trigger_activity(NULL);
+		idle = 0;
+	}
 
 	/* re-read the settings as soon as the web page has saved them */
 	if (now - t_conf > 250 || !t_conf) {
@@ -738,7 +797,7 @@ int main(int argc, char **argv)
 	screen_h = lv_display_get_vertical_resolution(disp);
 	find_touch(touch, sizeof(touch));
 	calibrate = touchcal_init(lv_evdev_create(LV_INDEV_TYPE_POINTER, touch), touch);
-	indev = lv_indev_create();
+	injected_touch = indev = lv_indev_create();
 	lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
 	lv_indev_set_read_cb(indev, inject_read);
 
