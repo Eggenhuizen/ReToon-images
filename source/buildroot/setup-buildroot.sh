@@ -14,15 +14,16 @@ FIRMWARE_LIST=$HERE/firmware-files.txt
 DEST=${1:-$PWD/buildroot-2025.02.12}
 command -v rsync > /dev/null || { echo "rsync is needed" >&2; exit 1; }
 if [ ! -f "$DEST/Makefile" ]; then
-	curl -L -o /tmp/buildroot-2025.02.12.tar.xz https://buildroot.org/downloads/buildroot-2025.02.12.tar.xz
 	mkdir -p "$(dirname "$DEST")"
-	# unpack in a folder of its own: next to DEST there can already be a
-	# tree called buildroot-2025.02.12 (the Toon 2 one, when DEST is the
-	# Toon 1 tree)
+	# download and unpack in a folder of its own: next to DEST there can
+	# already be a tree called buildroot-2025.02.12 (the Toon 2 one, when
+	# DEST is the Toon 1 tree), and a fixed name in /tmp can belong to
+	# another user
 	tmp=$(mktemp -d "$(dirname "$DEST")/.buildroot-unpack.XXXXXX")
-	tar -xf /tmp/buildroot-2025.02.12.tar.xz -C "$tmp"
+	curl -fL --retry 3 -o "$tmp/buildroot.tar.xz" https://buildroot.org/downloads/buildroot-2025.02.12.tar.xz
+	tar -xf "$tmp/buildroot.tar.xz" -C "$tmp"
 	mv "$tmp/buildroot-2025.02.12" "$DEST"
-	rmdir "$tmp"
+	rm -rf "$tmp"
 fi
 # Our files, the same as here: also on a tree that was set up before, where
 # files that are gone here have to go there too (an old device tree would

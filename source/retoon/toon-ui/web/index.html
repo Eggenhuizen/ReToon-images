@@ -119,27 +119,33 @@
   </div>
 
   <div class="sc-page" data-page="theme">
-    <form id="f-theme" class="panel">
-      <h2>Dashboard theme</h2>
-      <label>Theme mode <select name="theme_mode">
-        <option value="night">Night</option>
-        <option value="day">Day</option>
-        <option value="auto">Automatic</option>
-      </select></label>
-      <p>Automatic follows Home Assistant’s sun state when available and uses these local times otherwise.</p>
-      <label>Day starts at <input type="time" name="theme_day_from"></label>
-      <label>Night starts at <input type="time" name="theme_night_from"></label>
-      <h3>Day palette</h3>
-      <label>Background <input type="color" name="theme_day_bg" value="#f1f4f8"></label>
-      <label>Card background <input type="color" name="theme_day_card" value="#ffffff"></label>
-      <label>Text color <input type="color" name="theme_day_text" value="#172335"></label>
-      <label>Accent color <input type="color" name="theme_day_accent" value="#145f9e"></label>
-      <h3>Night palette</h3>
-      <label>Background <input type="color" name="theme_night_bg" value="#000000"></label>
-      <label>Card background <input type="color" name="theme_night_card" value="#1c222d"></label>
-      <label>Text color <input type="color" name="theme_night_text" value="#e9edf3"></label>
-      <label>Accent color <input type="color" name="theme_night_accent" value="#4da3ff"></label>
-      <button class="primary" type="submit">Save</button>
+    <form id="f-theme" class="cards">
+      <div class="card">
+        <h2>Theme</h2>
+        <p class="hint">Night is the dark look ReToon always had, Day a light one. Colours chosen for a single card stay as they are.</p>
+        <label>Theme <select name="theme_mode">
+          <option value="night">Night</option>
+          <option value="day">Day</option>
+          <option value="auto">Automatic</option>
+        </select></label>
+        <div id="theme-times">
+          <p class="hint">Automatic follows the sun in Home Assistant; without Home Assistant it uses these times.</p>
+          <label>Day from <input type="time" name="theme_day_from"></label>
+          <label>Night from <input type="time" name="theme_night_from"></label>
+        </div>
+        <button class="primary" type="submit">Save</button>
+      </div>
+      <div class="card">
+        <h2>Colours</h2>
+        <table class="swatches">
+          <tr><th></th><th>Day</th><th>Night</th></tr>
+          <tr><td>Background</td><td><input type="color" name="theme_day_bg" value="#f1f4f8"></td><td><input type="color" name="theme_night_bg" value="#000000"></td></tr>
+          <tr><td>Card background</td><td><input type="color" name="theme_day_card" value="#ffffff"></td><td><input type="color" name="theme_night_card" value="#1c222d"></td></tr>
+          <tr><td>Text color</td><td><input type="color" name="theme_day_text" value="#172335"></td><td><input type="color" name="theme_night_text" value="#e9edf3"></td></tr>
+          <tr><td>Accent color</td><td><input type="color" name="theme_day_accent" value="#145f9e"></td><td><input type="color" name="theme_night_accent" value="#4da3ff"></td></tr>
+        </table>
+        <div class="row-buttons"><button class="primary" type="submit">Save</button> <button type="button" id="theme-reset">Default colours</button></div>
+      </div>
     </form>
   </div>
   <div class="sc-page" data-page="other">

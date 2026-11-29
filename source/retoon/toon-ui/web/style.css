@@ -162,4 +162,6 @@ button.ghost { background:none; color:var(--muted); }
 .fold-key { display:inline-block; width:22px; border-top:2px dashed var(--warn); vertical-align:middle; margin:0 2px; }
 
 /* colour pickers: a swatch, not a full-width field */
-input[type=color] { display:block; width:64px; height:36px; padding:2px; cursor:pointer; }
+input[type=color] { display:block; width:56px; height:32px; padding:2px; cursor:pointer; }
+.swatches { margin:0 0 14px; } .swatches th { color:var(--muted); font-weight:normal; font-size:13px; text-align:left; padding:0 18px 6px 0; }
+.row-buttons { display:flex; gap:8px; flex-wrap:wrap; }

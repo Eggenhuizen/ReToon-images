@@ -1118,7 +1118,7 @@ async function loadSettings() {
   ui.brightness.value = s.brightness; ui.dim_after.value = s.dim_after; ui.dim_level.value = s.dim_level; ui.dim_grey.checked = s.dim_grey === '1';
   const off = $('#f-off'); off.sleep_off.checked = s.sleep_off === '1'; off.off_from.value = s.off_from || ''; off.off_to.value = s.off_to || '';
   const theme = $('#f-theme');
-  for (const [key, fallback] of Object.entries(themeDefaults)) theme.elements[key].value = s[key] || fallback;
+  for (const [key, fallback] of Object.entries(themeDefaults)) theme.elements[key].value = s[key] || fallback; themeTimes();
   const hp = $('#f-home'); hp.home_auto.checked = s.home_auto !== '0'; hp.home_after.value = s.home_after || 10; hp.page_anim.checked = s.page_anim !== '0'; hp.nav_icons_only.checked = s.nav_icons_only === '1';
   settingsLoaded();
   /* after settingsLoaded, which puts the first placeholders back */
@@ -1867,6 +1867,14 @@ $('#f-ui').onsubmit = saveUi;
 $('#f-home').onsubmit = saveUi;
 $('#f-off').onsubmit = saveUi;
 $('#f-theme').onsubmit = saveUi;
+/* the times only matter for Automatic */
+const themeTimes = () => { $('#theme-times').hidden = $('#f-theme').theme_mode.value !== 'auto'; };
+$('#f-theme').theme_mode.addEventListener('change', themeTimes);
+$('#theme-reset').onclick = () => {
+  const f = $('#f-theme');
+  for (const [key, value] of Object.entries(themeDefaults)) if (f.elements[key].type === 'color') f.elements[key].value = value;
+  f.dispatchEvent(new Event('change'));
+};
 $('#f-pw').onsubmit = async ev => {
   ev.preventDefault();
   if (ev.target.password.value !== ev.target.password2.value) return fail(new Error('The two passwords are not the same'));
@@ -2268,8 +2276,8 @@ const ARMED = ['#f-ui', '#f-off', '#f-theme', '#f-home', '#f-mqtt', '#f-broker',
 let lastForm = null;
 function armForms() {
   for (const id of ARMED) {
-    const f = $(id), b = f && f.querySelector('button[type=submit], button:not([type])');
-    if (b && !f.dataset.dirty) b.disabled = true;
+    const f = $(id);
+    if (f && !f.dataset.dirty) for (const b of f.querySelectorAll('button[type=submit]')) b.disabled = true;
   }
 }
 /* a field the user changed keeps its value until its form is saved */
@@ -2280,7 +2288,7 @@ for (const id of ['#f-ha', ...ARMED]) {
 for (const id of ARMED) {
   const f = $(id);
   if (!f) continue;
-  const touch = () => { f.dataset.dirty = '1'; const b = f.querySelector('button[type=submit], button:not([type])'); if (b) b.disabled = false; };
+  const touch = () => { f.dataset.dirty = '1'; for (const b of f.querySelectorAll('button[type=submit]')) b.disabled = false; };
   f.addEventListener('input', touch);
   f.addEventListener('change', touch);
   f.addEventListener('submit', () => { lastForm = f; }, true);
