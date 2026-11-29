@@ -27,6 +27,9 @@ const NL = {
   'heating': 'verwarmt', 'Heating now': 'Verwarmt', 'not heating': 'verwarmt niet', 'Not heating': 'Verwarmt niet', 'set by hand': 'met de hand',
   'an own build': 'een eigen build', 'Not running': 'Draait niet', 'Off': 'Uit',
   // screen tab
+  'Duplicate page': 'Pagina dupliceren', 'Duplicate card': 'Kaart dupliceren',
+  'Copy card to another page': 'Kaart naar een andere pagina kopiëren', 'Destination page': 'Doelpagina',
+  'Copy of {0}': 'Kopie van {0}', 'There is no room for this card on the dimmed page.': 'Er is geen ruimte voor deze kaart op de gedimde pagina.',
   'Pages': "Pagina's", '+ Page': '+ Pagina', 'Copy pages from Home Assistant…': "Pagina's kopiëren uit Home Assistant…",
   'Cards': 'Kaarten', '+ Group': '+ Groep', 'On the ReToon now': 'Nu op de ReToon', 'Click to tap on the ReToon': 'Klik om op de ReToon te tikken',
   "The ReToon's real screen; click in it to tap. Your changes appear after": 'Het echte scherm van de ReToon; klik erin om te tikken. Je wijzigingen verschijnen na',

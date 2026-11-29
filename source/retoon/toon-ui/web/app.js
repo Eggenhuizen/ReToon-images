@@ -291,6 +291,54 @@ function cardSummary(c) {
 }
 const shown = c => SUPPORTED.includes(c.type) || c.entity || Array.isArray(c.entities);
 
+function duplicatePage(source, index) {
+  if (dash.views.length >= MAX_VIEWS) return alert(T`At most ${MAX_VIEWS} pages fit on the Toon.`);
+  const copy = JSON.parse(JSON.stringify(source));
+  const title = T`Copy of ${source.title || T`Page ${index + 1}`}`;
+  copy.title = title;
+  for (let n = 2; dash.views.some(v => v.title === copy.title); n++)
+    copy.title = `${title} (${n})`;
+  // The dimmed page belongs to the first page; imported navigation paths must stay unique.
+  delete copy.dimmed;
+  delete copy.path;
+  dash.views.splice(index + 1, 0, copy);
+  cur = index + 1;
+  render();
+  dirty();
+}
+
+function copyCard(card, target, limit = Infinity) {
+  const cards = cardsOf(target), copy = JSON.parse(JSON.stringify(card));
+  const { w, h } = card.position || defaultSize(card);
+  const original = card.position && card.position.y + h <= limit && fits(cards, null, card.position) ? card.position : null;
+  const position = original || freePlace(cards, Math.min(GRID_COLS, w), h);
+  if (position.y + position.h > limit) {
+    alert(T('There is no room for this card on the dimmed page.'));
+    return false;
+  }
+  copy.position = { ...position };
+  cards.push(copy);
+  render();
+  dirty();
+  return true;
+}
+
+function chooseCardDestination(card, source) {
+  const dialog = $('#copy-card-dialog'), select = $('#copy-card-page');
+  const targets = dash.views.map((v, i) => ({ view: v, label: v.title || T`Page ${i + 1}` }));
+  if (dash.views[0]?.dimmed)
+    targets.push({ view: dash.views[0].dimmed, label: T('Home page (dimmed)'), limit: 8 });
+  const choices = targets.filter(t => t.view !== source);
+  select.replaceChildren(...choices.map((t, i) => el('option', { value: i, textContent: t.label, translate: false })));
+  $('#copy-card-form').onsubmit = ev => {
+    ev.preventDefault();
+    const target = choices[Number(select.value)];
+    if (target && copyCard(card, target.view, target.limit))
+      dialog.close();
+  };
+  dialog.showModal();
+}
+
 function render() {
   keepDimHome();
   const vl = $('#views');
@@ -328,6 +376,7 @@ function render() {
       $('#cards-title').textContent = T`Cards on "${x || 'this page'}"`;
     }),
     field('Icon', v.icon || '', x => { if (x) v.icon = x; else delete v.icon; }, 'mdi:home'),
+    el('button', { type: 'button', textContent: 'Duplicate page', onclick: () => duplicatePage(v, cur) }),
     el('p', { className: 'hint' }, 'Icon names come from ',
       el('a', { href: 'https://pictogrammers.com/library/mdi/', target: '_blank', textContent: 'Material Design Icons', style: 'color:var(--accent)' }),
       ', for example mdi:sofa.'),
@@ -423,6 +472,12 @@ function gridCard(cards, ci) {
     el('small', { className: 'size' }),
     el('span', { className: 'grip', textContent: '⠿', title: 'Drag to move' }),
     el('div', { className: 'tools' },
+      el('button', { type: 'button', className: 'icon', textContent: '⧉', title: 'Duplicate card',
+        onclick: ev => { ev.stopPropagation(); copyCard(c, view(), curDim ? 8 : Infinity); } }),
+      ...(dash.views.length > 1 || dash.views[0]?.dimmed ? [
+        el('button', { type: 'button', className: 'icon', textContent: '↗', title: 'Copy card to another page',
+          onclick: ev => { ev.stopPropagation(); chooseCardDestination(c, view()); } })
+      ] : []),
       iconBtn('✕', 'Remove', () => cards.splice(ci, 1), 'danger')),
     el('span', { className: 'rs', title: 'Drag to change the size' }));
   e.size = e.querySelector('.size');
@@ -2355,6 +2410,7 @@ $('#add-view').onclick = () => {
   if (dash.views.length >= MAX_VIEWS) return alert(T`At most ${MAX_VIEWS} pages fit on the Toon.`);
   dash.views.push({ title: 'New page', type: 'retoon-grid', cards: [] }); cur = dash.views.length - 1; curDim = false; render(); dirty(); };
 $('#add-section').onclick = () => editCard(cardsOf(view()), -1);
+$('#copy-card-cancel').onclick = () => $('#copy-card-dialog').close();
 window.onbeforeunload = () => JSON.stringify(dash) !== saved ? 'Unsaved changes' : undefined;
 
 /* The explanation of a setting sits behind a "?" next to it and shows when
