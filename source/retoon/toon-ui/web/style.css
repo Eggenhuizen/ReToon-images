@@ -160,3 +160,6 @@ button.ghost { background:none; color:var(--muted); }
 .pgrid .drop.bad { outline-color:var(--bad, #e57373); }
 .pgrid .fold, .grid .fold { position:absolute; left:-4px; right:-4px; height:0; border-top:2px dashed var(--warn); pointer-events:none; z-index:2; }
 .fold-key { display:inline-block; width:22px; border-top:2px dashed var(--warn); vertical-align:middle; margin:0 2px; }
+
+/* colour pickers: a swatch, not a full-width field */
+input[type=color] { display:block; width:64px; height:36px; padding:2px; cursor:pointer; }

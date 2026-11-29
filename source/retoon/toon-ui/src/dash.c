@@ -173,7 +173,7 @@ static bool is_active(const char *domain, const char *s)
 
 static uint32_t named_color(const char *n)
 {
-	static const struct { const char *n; uint32_t c; } t[] = {
+	const struct { const char *n; uint32_t c; } t[] = {
 		{ "red", 0xf44336 }, { "pink", 0xe91e63 }, { "purple", 0x926bc7 },
 		{ "deep-purple", 0x6e41ab }, { "indigo", 0x3f51b5 }, { "blue", 0x2196f3 },
 		{ "light-blue", 0x03a9f4 }, { "cyan", 0x00bcd4 }, { "teal", 0x009688 },
@@ -3265,6 +3265,92 @@ static void drop_hot_water(cJSON *list)
 	drop_entity(list, "toon.hot_water");
 }
 
+
+uint32_t ui_colors[UI_COLOR_COUNT] = { 0x000000, 0x151a23, 0x1c222d, 0x283040, 0xe9edf3, 0x8c96a8, 0x4da3ff, 0x193550, 0xa6d7ff, 0x4caf50, 0xffb300, 0xef5350 };
+
+static uint32_t theme_palettes[2][UI_COLOR_COUNT];
+static enum { THEME_NIGHT, THEME_DAY, THEME_AUTO } theme_mode;
+static int theme_day_from, theme_night_from;
+
+static int theme_minutes(const char *value, int fallback)
+{
+	int hours, minutes;
+	char trailing;
+
+	if (strlen(value) != 5 || sscanf(value, "%2d:%2d%c", &hours, &minutes, &trailing) != 2 ||
+	    hours < 0 || hours > 23 || minutes < 0 || minutes > 59)
+		return fallback;
+	return hours * 60 + minutes;
+}
+
+static void theme_read(void)
+{
+	static const uint32_t defaults[2][UI_COLOR_COUNT] = {
+		{ 0x000000, 0x151a23, 0x1c222d, 0x283040, 0xe9edf3, 0x8c96a8, 0x4da3ff, 0x193550, 0xa6d7ff, 0x4caf50, 0xffb300, 0xef5350 },
+		{ 0xf1f4f8, 0xdce5ef, 0xffffff, 0xdfe8f2, 0x172335, 0x52647b, 0x145f9e, 0xd1e5f8, 0x0e4779, 0x25703a, 0x825700, 0xa82c2c }
+	};
+	static const struct { const char *key; int day, role; } overrides[] = {
+		{ "theme_day_bg", 1, UI_COLOR_BG },
+		{ "theme_day_card", 1, UI_COLOR_CARD },
+		{ "theme_day_text", 1, UI_COLOR_TEXT },
+		{ "theme_day_accent", 1, UI_COLOR_ACCENT },
+		{ "theme_night_bg", 0, UI_COLOR_BG },
+		{ "theme_night_card", 0, UI_COLOR_CARD },
+		{ "theme_night_text", 0, UI_COLOR_TEXT },
+		{ "theme_night_accent", 0, UI_COLOR_ACCENT },
+	};
+	char value[32];
+
+	memcpy(theme_palettes, defaults, sizeof(defaults));
+	theme_mode = THEME_NIGHT;
+	if (!file_value(UI_CONF, "theme_mode", value, sizeof(value))) {
+		if (!strcmp(value, "day"))
+			theme_mode = THEME_DAY;
+		else if (!strcmp(value, "auto"))
+			theme_mode = THEME_AUTO;
+	}
+	theme_day_from = file_value(UI_CONF, "theme_day_from", value, sizeof(value)) ?
+		420 : theme_minutes(value, 420);
+	theme_night_from = file_value(UI_CONF, "theme_night_from", value, sizeof(value)) ?
+		1200 : theme_minutes(value, 1200);
+	for (size_t i = 0; i < sizeof(overrides) / sizeof(overrides[0]); i++) {
+		if (!file_value(UI_CONF, overrides[i].key, value, sizeof(value)) &&
+		    value[0] == '#' && strlen(value) == 7 &&
+		    strspn(value + 1, "0123456789abcdefABCDEF") == 6)
+			theme_palettes[overrides[i].day][overrides[i].role] = strtoul(value + 1, NULL, 16);
+	}
+}
+
+static bool theme_apply(void)
+{
+	bool day = theme_mode == THEME_DAY;
+	if (theme_mode == THEME_AUTO) {
+		struct entity *sun = ha_ready() ? ent_find("sun.sun") : NULL;
+		if (sun && sun->state && !strcmp(sun->state, "above_horizon"))
+			day = true;
+		else if (!(sun && sun->state && !strcmp(sun->state, "below_horizon"))) {
+			time_t now = time(NULL);
+			struct tm tm;
+			if (localtime_r(&now, &tm) && tm.tm_year > 120) {
+				int minutes = tm.tm_hour * 60 + tm.tm_min;
+				day = theme_day_from <= theme_night_from ?
+					minutes >= theme_day_from && minutes < theme_night_from :
+					minutes >= theme_day_from || minutes < theme_night_from;
+			}
+		}
+	}
+	if (!memcmp(ui_colors, theme_palettes[day], sizeof(ui_colors)))
+		return false;
+	memcpy(ui_colors, theme_palettes[day], sizeof(ui_colors));
+	return true;
+}
+
+static void theme_sun_changed(void *user)
+{
+	/* dash_poll applies the palette outside the entity callback. */
+	(void)user;
+}
+
 void dash_load(void)
 {
 	cJSON *v, *list;
@@ -3272,7 +3358,13 @@ void dash_load(void)
 	int keep = cur;
 	cJSON *conv = NULL;	/* the dashboard with its pages turned into grids */
 	int vi = 0;
+	bool was_dimmed = dimpage && !lv_obj_has_flag(dimpage, LV_OBJ_FLAG_HIDDEN);
 
+	theme_read();
+	theme_apply();
+	lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(C_BG), 0);
+	lv_obj_set_style_bg_color(bar, lv_color_hex(C_SIDEBAR), 0);
+	lv_obj_set_style_text_color(clock_lbl, lv_color_hex(C_TEXT), 0);
 	while (cards) {
 		struct card *c = cards;
 
@@ -3282,6 +3374,8 @@ void dash_load(void)
 	graph_reset();
 	energy_reset();
 	ent_unbind_all();
+	if (theme_mode == THEME_AUTO)
+		ent_bind("sun.sun", theme_sun_changed, NULL);
 	slide_old = NULL;	/* its animation goes with the page */
 	if (dimpage)
 		lv_obj_delete(dimpage);	/* not on the content: on the screen */
@@ -3303,6 +3397,8 @@ void dash_load(void)
 	std_columns = 2;
 	if (!file_value(UI_CONF, "columns", buf, sizeof(buf)))
 		std_columns = LV_CLAMP(1, atoi(buf), 4);
+	/* page names under the navigation icons, unless switched off */
+	bool icons_only = !file_value(UI_CONF, "nav_icons_only", buf, sizeof(buf)) && !strcmp(buf, "1");
 	/* too slow on a Toon 1 to look smooth, so off there unless chosen */
 	if (file_value(UI_CONF, "page_anim", buf, sizeof(buf)))
 		page_anim = !is_toon1();
@@ -3343,7 +3439,7 @@ void dash_load(void)
 			break;
 		}
 		b = lv_button_create(nav);
-		lv_obj_set_size(b, S(96), BAR_H - S(8));
+		lv_obj_set_size(b, S(icons_only ? 64 : 96), BAR_H - S(8));
 		lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_STATE_CHECKED);
 		lv_obj_set_style_bg_opa(b, 60, LV_STATE_CHECKED);
@@ -3352,12 +3448,16 @@ void dash_load(void)
 		lv_obj_set_style_pad_all(b, 0, 0);
 		lv_obj_add_event_cb(b, on_nav, LV_EVENT_CLICKED, (void *)(intptr_t)nviews);
 		l = text(b, i_mid, C_TEXT, mdi(icon, "mdi:view-dashboard"));
-		lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
-		l = text(b, f_small, C_MUTED, title ? title : "");
-		lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
-		lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-		lv_obj_set_width(l, S(92));
-		lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
+		if (icons_only) {
+			lv_obj_center(l);
+		} else {
+			lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
+			l = text(b, f_small, C_MUTED, title ? title : "");
+			lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+			lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+			lv_obj_set_width(l, S(92));
+			lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
+		}
 		navbtn[nviews] = b;
 
 		page = new_page(content, SCREEN_H - BAR_H);
@@ -3398,6 +3498,8 @@ void dash_load(void)
 	}
 	pages_status(list);
 	dash_show(keep < nviews ? keep : 0);
+	if (was_dimmed)
+		dash_dim(true);
 	mt_dash = mtime(DASHBOARD_FILE);
 	mt_ui = mtime(UI_CONF);
 	mt_ha = mtime(HA_CONF);
@@ -3450,6 +3552,8 @@ void dash_poll(void)
 	} else if (mtime(HA_CONF) != mt_ha) {
 		mt_ha = mtime(HA_CONF);
 		ha_restart();
+	} else if (theme_apply()) {
+		dash_load();
 	}
 
 	localtime_r(&t, &tm);

@@ -80,7 +80,11 @@ static struct live {
 	int shown;
 } live[2][2];		/* [0] the banner's, [1] the popup's */
 
-static const uint32_t level_color[] = { C_ACCENT, C_WARN, C_BAD };
+static uint32_t level_color(int level)
+{
+	const uint32_t colors[] = { C_ACCENT, C_WARN, C_BAD };
+	return colors[level];
+}
 static const char *const level_icon[] = { "mdi:information", "mdi:alert", "mdi:alert-octagon" };
 
 /* ---- sound ---------------------------------------------------------------- */
@@ -269,7 +273,7 @@ static void show_banner(void)
 	lv_obj_set_style_radius(b, S(12), 0);
 	lv_obj_set_style_border_side(b, LV_BORDER_SIDE_LEFT, 0);
 	lv_obj_set_style_border_width(b, S(8), 0);
-	lv_obj_set_style_border_color(b, lv_color_hex(level_color[n->level]), 0);
+	lv_obj_set_style_border_color(b, lv_color_hex(level_color(n->level)), 0);
 	lv_obj_set_style_shadow_width(b, S(24), 0);
 	lv_obj_set_style_shadow_opa(b, LV_OPA_50, 0);
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
@@ -277,7 +281,7 @@ static void show_banner(void)
 	lv_obj_add_event_cb(b, banner_tap, LV_EVENT_CLICKED, NULL);
 	lv_obj_align(b, LV_ALIGN_TOP_MID, 0, S(12));
 
-	l = label(b, i_mid, level_color[n->level], mdi(n->icon, level_icon[n->level]));
+	l = label(b, i_mid, level_color(n->level), mdi(n->icon, level_icon[n->level]));
 	lv_obj_align(l, LV_ALIGN_LEFT_MID, S(28), 0);
 	if (n->title[0]) {
 		l = text_label(b, f_head, C_TEXT, n, n->title, 0);
@@ -392,7 +396,7 @@ static void show_popup(void)
 	lv_obj_set_style_radius(card, S(16), 0);
 	lv_obj_set_style_border_side(card, LV_BORDER_SIDE_TOP, 0);
 	lv_obj_set_style_border_width(card, S(8), 0);
-	lv_obj_set_style_border_color(card, lv_color_hex(level_color[n->level]), 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(level_color(n->level)), 0);
 	lv_obj_set_style_pad_all(card, S(28), 0);
 	lv_obj_set_style_pad_row(card, S(18), 0);
 	lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
@@ -405,7 +409,7 @@ static void show_popup(void)
 	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(row, S(16), 0);
-	label(row, i_big, level_color[n->level], mdi(n->icon, level_icon[n->level]));
+	label(row, i_big, level_color(n->level), mdi(n->icon, level_icon[n->level]));
 	l = text_label(row, f_mid, C_TEXT, n, n->title[0] ? n->title : n->message[0] ? n->message :
 		       n->camera, 1);
 	lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -450,7 +454,7 @@ static void show_popup(void)
 	if (!n->nbuttons)
 		button(row, tr("Close"), C_CARD_HI, -1);
 	for (int i = 0; i < n->nbuttons; i++)
-		button(row, n->buttons[i], i ? C_CARD_HI : level_color[n->level], i);
+		button(row, n->buttons[i], i ? C_CARD_HI : level_color(n->level), i);
 
 	n->until = n->timeout > 0 ? now_ms() + n->timeout * 1000u : 0;
 	if (!strcmp(n->sound, "alarm") && !n->alarm_end) {

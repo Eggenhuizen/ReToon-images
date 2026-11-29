@@ -27,8 +27,8 @@
 #define SCROLL_MS	60000		/* and this often anyway, as time moves on */
 #define GRID		0x2a3140
 
-static const uint32_t palette[MAXS] = {
-	C_ACCENT, 0xff9800, 0x4caf50, 0xe91e63, 0x00bcd4, 0xffeb3b, 0x926bc7, 0x9e9e9e,
+static const uint32_t palette[MAXS] = {	/* [0]: the theme's accent, the first series */
+	0, 0xff9800, 0x4caf50, 0xe91e63, 0x00bcd4, 0xffeb3b, 0x926bc7, 0x9e9e9e,
 };
 
 enum { K_HISTORY, K_STATS, K_SENSOR };
@@ -913,7 +913,8 @@ static void add_series(struct graph *g, cJSON *it, int w)
 	s->named = name;
 	s->invert = cJSON_IsObject(it) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "invert"));
 	s->last_v = NAN;
-	s->color = color ? dash_color(color, palette[g->ns]) : palette[g->ns];
+	uint32_t def = g->ns ? palette[g->ns] : C_ACCENT;
+	s->color = color ? dash_color(color, def) : def;
 	s->load = is_ha(id) ? L_ASK : L_LOCAL;
 	if (g->kind != K_SENSOR) {
 		lv_obj_t *row = lv_obj_create(lv_obj_get_child(g->root, -1)), *dot;
