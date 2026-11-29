@@ -148,6 +148,7 @@ struct app {
 					   (entity.gen), -1 = no state yet */
 	int nwatch;
 	cJSON *manifest;
+	bool immersive_screen;
 	bool failed;			/* did not start: its card shows why */
 	char error[200];		/* the last error */
 	time_t mt_settings;
@@ -1438,9 +1439,11 @@ static void draw_screen(void)
 	if (!screen_area)
 		return;
 	frame_reset(screen_win, C_BG, 0);
-	lv_obj_set_style_text_color(screen_title, lv_color_hex(C_TEXT), 0);
-	lv_obj_set_style_bg_color(screen_close_button, lv_color_hex(C_CARD_HI), 0);
-	lv_obj_set_style_text_color(screen_close_label, lv_color_hex(C_TEXT), 0);
+	if (screen_title) {
+		lv_obj_set_style_text_color(screen_title, lv_color_hex(C_TEXT), 0);
+		lv_obj_set_style_bg_color(screen_close_button, lv_color_hex(C_CARD_HI), 0);
+		lv_obj_set_style_text_color(screen_close_label, lv_color_hex(C_TEXT), 0);
+	}
 	area = fresh(screen_area);
 	if (!a->failed) {
 		args[0] = el_new(a->ctx, area);
@@ -1469,26 +1472,32 @@ static void screen_open(struct app *a, cJSON *cfg)
 	lv_obj_add_flag(screen_win, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_remove_flag(screen_win, LV_OBJ_FLAG_SCROLLABLE);
 
-	l = screen_title = lv_label_create(screen_win);
-	lv_obj_set_style_text_font(l, f_head, 0);
-	lv_obj_set_style_text_color(l, lv_color_hex(C_TEXT), 0);
-	lv_label_set_text(l, a->name);
-	lv_obj_set_pos(l, S(24), S(20));
+	if (a->immersive_screen) {
+		lv_obj_add_event_cb(screen_win, screen_close, LV_EVENT_CLICKED, NULL);
+		screen_area = plain_box(screen_win);
+		lv_obj_set_size(screen_area, SCREEN_W, SCREEN_H);
+	} else {
+		l = screen_title = lv_label_create(screen_win);
+		lv_obj_set_style_text_font(l, f_head, 0);
+		lv_obj_set_style_text_color(l, lv_color_hex(C_TEXT), 0);
+		lv_label_set_text(l, a->name);
+		lv_obj_set_pos(l, S(24), S(20));
 
-	b = screen_close_button = lv_button_create(screen_win);
-	lv_obj_set_size(b, S(140), S(48));
-	lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -S(16), S(8));
-	lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD_HI), 0);
-	lv_obj_set_style_shadow_width(b, 0, 0);
-	lv_obj_add_event_cb(b, screen_close, LV_EVENT_CLICKED, NULL);
-	l = screen_close_label = lv_label_create(b);
-	lv_obj_set_style_text_font(l, f_body, 0);
-	lv_label_set_text(l, tr("Close"));
-	lv_obj_center(l);
+		b = screen_close_button = lv_button_create(screen_win);
+		lv_obj_set_size(b, S(140), S(48));
+		lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -S(16), S(8));
+		lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD_HI), 0);
+		lv_obj_set_style_shadow_width(b, 0, 0);
+		lv_obj_add_event_cb(b, screen_close, LV_EVENT_CLICKED, NULL);
+		l = screen_close_label = lv_label_create(b);
+		lv_obj_set_style_text_font(l, f_body, 0);
+		lv_label_set_text(l, tr("Close"));
+		lv_obj_center(l);
 
-	screen_area = plain_box(screen_win);
-	lv_obj_set_size(screen_area, SCREEN_W - S(32), SCREEN_H - S(80));
-	lv_obj_set_pos(screen_area, S(16), S(68));
+		screen_area = plain_box(screen_win);
+		lv_obj_set_size(screen_area, SCREEN_W - S(32), SCREEN_H - S(80));
+		lv_obj_set_pos(screen_area, S(16), S(68));
+	}
 	draw_screen();
 }
 
@@ -1903,6 +1912,7 @@ struct pic_use {
 	lv_obj_t *o;
 	lv_obj_t *note;			/* a popup's "no picture", shown after a failure */
 	struct pic *p;
+	bool cover;
 	struct pic_use *next;
 };
 
@@ -1947,6 +1957,20 @@ struct pic_job {
 };
 
 /* the size it is shown at: the whole picture fits, never larger than it is */
+/* The image widget remains clipped by its parent. */
+static void pic_set_source(struct pic_use *u, const lv_draw_buf_t *buf)
+{
+	lv_image_set_src(u->o, buf);
+	if (!u->cover || !buf || !buf->header.w || !buf->header.h)
+		return;
+
+	uint32_t w = buf->header.w, h = buf->header.h;
+	uint32_t sx = ((uint32_t)u->p->w * 256 + w - 1) / w;
+	uint32_t sy = ((uint32_t)u->p->h * 256 + h - 1) / h;
+	lv_image_set_pivot(u->o, w / 2, h / 2);
+	lv_image_set_scale(u->o, LV_MAX(sx, sy));
+}
+
 static void pic_fit(struct pic_job *j)
 {
 	double f = LV_MIN((double)j->p->w / j->sw, (double)j->p->h / j->sh);
@@ -2460,7 +2484,7 @@ static void pic_set(struct pic *p, const uint8_t *px, int w, int h)
 		memcpy(b->data + y * b->header.stride, px + (size_t)y * w * 4, (size_t)w * 4);
 	p->buf = b;
 	for (struct pic_use *u = p->uses; u; u = u->next)
-		lv_image_set_src(u->o, b);
+		pic_set_source(u, b);
 	if (old) {
 		lv_image_cache_drop(old);
 		lv_draw_buf_destroy(old);
@@ -2703,12 +2727,13 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	p->fps = fps < 1 ? 1 : fps > 10 ? 10 : (int)fps;
 	u = calloc(1, sizeof(*u));
 	u->o = o;
+	u->cover = opt_bool(ctx, opts, "cover");
 	u->p = p;
 	u->next = p->uses;
 	p->uses = u;
 	lv_obj_add_event_cb(o, on_pic_delete, LV_EVENT_DELETE, u);
 	if (p->buf)
-		lv_image_set_src(o, p->buf);
+		pic_set_source(u, p->buf);
 	else if (!p->stream && !p->loading && !p->decoding && (!p->got || now_ms() - p->got > 5000))
 		pic_fetch(p);	/* a stream: pic_poll opens it once it is on the screen */
 	return el_new(ctx, o);
@@ -2812,6 +2837,17 @@ static JSValue js_tile(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 static JSValue js_screen(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
 {
 	return set_fn(ctx, &app_of(ctx)->screen_fn, argc, argv);
+}
+
+/* A viewer that uses the entire screen and closes on a tap. */
+static JSValue js_immersive_screen(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
+{
+	struct app *a = app_of(ctx);
+	JSValue result = set_fn(ctx, &a->screen_fn, argc, argv);
+
+	if (!JS_IsException(result))
+		a->immersive_screen = true;
+	return result;
 }
 
 static JSValue js_on_settings(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
@@ -3369,6 +3405,7 @@ static const JSCFunctionListEntry retoon_funcs[] = {
 	JS_CFUNC_DEF("fetch", 2, js_fetch),
 	JS_CFUNC_DEF("tile", 1, js_tile),
 	JS_CFUNC_DEF("screen", 1, js_screen),
+	JS_CFUNC_DEF("immersiveScreen", 1, js_immersive_screen),
 	JS_CFUNC_DEF("update", 0, js_update),
 	JS_CFUNC_DEF("onSettings", 1, js_on_settings),
 	JS_CFUNC_DEF("log", 1, js_log),
