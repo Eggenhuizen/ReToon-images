@@ -255,6 +255,7 @@ case "$REQUEST_METHOD $PATH_INFO" in
 "broker_listening":"$(esc "$(cut -d' ' -f2 /run/toon/broker.ips 2>/dev/null | tr '\n' ' ')")",
 "brightness":"$(esc "$(val $DIR/ui.conf brightness)")","dim_after":"$(esc "$(val $DIR/ui.conf dim_after)")",
 "dim_level":"$(esc "$(val $DIR/ui.conf dim_level)")","dim_grey":"$(esc "$(val $DIR/ui.conf dim_grey)")",
+"dashboard_font":"$(esc "$(val $DIR/ui.conf dashboard_font)")",
 "theme_mode":"$(esc "$(val $DIR/ui.conf theme_mode)")",
 "theme_day_from":"$(esc "$(val $DIR/ui.conf theme_day_from)")",
 "theme_night_from":"$(esc "$(val $DIR/ui.conf theme_night_from)")",
@@ -277,9 +278,14 @@ JSON
 	rm -f $T
 	;;
 "POST /settings/ui")
+	old_font=$(val $DIR/ui.conf dashboard_font)
 	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim nav_icons_only thermostat_buttons \
-		theme_mode theme_day_from theme_night_from theme_day_bg theme_day_card theme_day_text theme_day_accent theme_night_bg theme_night_card theme_night_text theme_night_accent \
+		dashboard_font theme_mode theme_day_from theme_night_from theme_day_bg theme_day_card theme_day_text theme_day_accent theme_night_bg theme_night_card theme_night_text theme_night_accent \
 		sleep_off off_from off_to
+	new_font=$(val $DIR/ui.conf dashboard_font)
+	if [ "${old_font:-inter}" != "${new_font:-inter}" ]; then
+		(/etc/init.d/S50toon-ui restart >/dev/null 2>&1 &)
+	fi
 	ok
 	;;
 "POST /settings/language")

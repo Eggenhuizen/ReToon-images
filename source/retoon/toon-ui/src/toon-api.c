@@ -522,6 +522,7 @@ static void settings(void)
 	js("home_auto", v(ui, "home_auto"), 0);
 	js("home_after", v(ui, "home_after"), 0);
 	js("nav_icons_only", v(ui, "nav_icons_only"), 0);
+	js("dashboard_font", v(ui, "dashboard_font"), 0);
 	js("theme_mode", v(ui, "theme_mode"), 0);
 	js("theme_day_from", v(ui, "theme_day_from"), 0);
 	js("theme_night_from", v(ui, "theme_night_from"), 0);

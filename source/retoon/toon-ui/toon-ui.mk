@@ -6,7 +6,7 @@ TOON_UI_VERSION = 1.0
 TOON_UI_SITE = $(TOON_UI_PKGDIR)/src
 TOON_UI_SITE_METHOD = local
 TOON_UI_DEPENDENCIES = lvgl cjson toon-bus mosquitto openssl lighttpd quickjs libcurl jpeg
-TOON_UI_LICENSE = GPL-2.0+, OFL-1.1 (Inter), Apache-2.0 (Material Design Icons)
+TOON_UI_LICENSE = GPL-2.0+, OFL-1.1 (dashboard fonts), Apache-2.0 (Material Design Icons)
 
 TOON_UI_CFLAGS = $(TARGET_CFLAGS) -O2 -I$(STAGING_DIR)/usr/include/lvgl
 # same NEON setting as lvgl (its lv_conf.h checks __ARM_NEON)

@@ -281,6 +281,14 @@ static const lv_font_t *font_of(const char *s)
 	return f_body;
 }
 
+static const lv_font_t *app_font(JSContext *ctx, const char *name)
+{
+	const lv_font_t *f = font_of(name);
+	struct app *app = app_of(ctx);
+
+	return app && !strcmp(app->id, "clock-studio") ? clock_text_font(f) : f;
+}
+
 static void apply_style(JSContext *ctx, lv_obj_t *o, JSValueConst opts);
 
 static int array_len(JSContext *ctx, JSValueConst a, int64_t *len)
@@ -396,7 +404,7 @@ static JSValue js_text(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 			ta = JS_ToCString(ctx, v);
 		JS_FreeValue(ctx, v);
 	}
-	lv_obj_set_style_text_font(l, font_of(f), 0);
+	lv_obj_set_style_text_font(l, app_font(ctx, f), 0);
 	lv_obj_set_style_text_color(l, lv_color_hex(C_TEXT), 0);
 	if (ta)
 		lv_obj_set_style_text_align(l, !strcmp(ta, "center") ? LV_TEXT_ALIGN_CENTER :
@@ -1029,7 +1037,7 @@ static JSValue js_time(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 			fname = JS_ToCString(ctx, v);
 		JS_FreeValue(ctx, v);
 	}
-	font = font_of(fname);
+	font = app_font(ctx, fname);
 	JS_FreeCString(ctx, fname);
 
 	/* "00\n01\n...\n23" and "00\n<step>\n..." */

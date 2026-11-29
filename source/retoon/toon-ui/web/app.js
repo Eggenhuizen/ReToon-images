@@ -1847,7 +1847,7 @@ $('#f-topics').onsubmit = async ev => {
 };
 
 /* brightness, screen off and the pages are one settings file: each Save sends all */
-const themeDefaults = {"theme_mode":"night","theme_day_from":"07:00","theme_night_from":"20:00","theme_day_bg":"#f1f4f8","theme_day_card":"#ffffff","theme_day_text":"#172335","theme_day_accent":"#145f9e","theme_night_bg":"#000000","theme_night_card":"#1c222d","theme_night_text":"#e9edf3","theme_night_accent":"#4da3ff"};
+const themeDefaults = {"dashboard_font":"inter","theme_mode":"night","theme_day_from":"07:00","theme_night_from":"20:00","theme_day_bg":"#f1f4f8","theme_day_card":"#ffffff","theme_day_text":"#172335","theme_day_accent":"#145f9e","theme_night_bg":"#000000","theme_night_card":"#1c222d","theme_night_text":"#e9edf3","theme_night_accent":"#4da3ff"};
 const saveUi = async ev => {
   ev.preventDefault();
   const f = $('#f-ui'), h = $('#f-home'), o = $('#f-off');

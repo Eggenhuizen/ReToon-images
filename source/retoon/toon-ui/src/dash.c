@@ -2087,7 +2087,8 @@ static lv_obj_t *clock_card(lv_obj_t *parent, cJSON *cfg, int w)
  */
 static lv_obj_t *dclock_card(lv_obj_t *parent, int w, int h)
 {
-	int date_h = lv_font_get_line_height(f_body);
+	const lv_font_t *date_font = clock_text_font(f_body);
+	int date_h = lv_font_get_line_height(date_font);
 	/* "00:00" in this font is about 2.7 times its size wide; its line
 	   about 1.2 times its size high */
 	int size = LV_MIN((h - S(40) - date_h) * 10 / 12, (w - S(32)) * 10 / 27);
@@ -2101,14 +2102,14 @@ static lv_obj_t *dclock_card(lv_obj_t *parent, int w, int h)
 	if (big == f_big) {
 		lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(14));
 		lv_obj_set_user_data(root, l);
-		l = text(root, f_body, C_MUTED, "");
+		l = text(root, date_font, C_MUTED, "");
 		lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(16));
 	} else {
 		int line = lv_font_get_line_height(big);
 
 		lv_obj_align(l, LV_ALIGN_CENTER, 0, -(date_h + S(8)) / 2);
 		lv_obj_set_user_data(root, l);
-		l = text(root, f_body, C_MUTED, "");
+		l = text(root, date_font, C_MUTED, "");
 		lv_obj_align(l, LV_ALIGN_CENTER, 0, (line + S(8)) / 2);
 	}
 	lv_obj_add_flag(root, LV_OBJ_FLAG_USER_1);	/* found by the clock tick */
@@ -3605,7 +3606,7 @@ void dash_init(lv_obj_t *parent)
 	lv_obj_set_style_pad_column(nav, S(4), 0);
 
 	/* status, right; from the corner: clock, WiFi, Home Assistant, MQTT */
-	clock_lbl = text(bar, f_head, C_TEXT, "--:--");
+	clock_lbl = text(bar, clock_text_font(f_head), C_TEXT, "--:--");
 	lv_obj_align(clock_lbl, LV_ALIGN_RIGHT_MID, -S(16), 0);
 
 	b = box(bar, S(50), BAR_H);
