@@ -1268,6 +1268,7 @@ struct card {
 
 static struct card *cards;
 static lv_obj_t *screen_win, *screen_area;
+static lv_obj_t *screen_title, *screen_close_button, *screen_close_label;
 static struct app *screen_app;
 
 /* the card (or app screen) whose own el o is: the box that fresh() made
@@ -1416,6 +1417,7 @@ static void screen_close(lv_event_t *ev)
 	if (screen_win)
 		lv_obj_delete(screen_win);
 	screen_win = screen_area = NULL;
+	screen_title = screen_close_button = screen_close_label = NULL;
 	screen_app = NULL;
 	cJSON_Delete(screen_cfg);
 	screen_cfg = NULL;
@@ -1436,6 +1438,9 @@ static void draw_screen(void)
 	if (!screen_area)
 		return;
 	frame_reset(screen_win, C_BG, 0);
+	lv_obj_set_style_text_color(screen_title, lv_color_hex(C_TEXT), 0);
+	lv_obj_set_style_bg_color(screen_close_button, lv_color_hex(C_CARD_HI), 0);
+	lv_obj_set_style_text_color(screen_close_label, lv_color_hex(C_TEXT), 0);
 	area = fresh(screen_area);
 	if (!a->failed) {
 		args[0] = el_new(a->ctx, area);
@@ -1464,19 +1469,19 @@ static void screen_open(struct app *a, cJSON *cfg)
 	lv_obj_add_flag(screen_win, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_remove_flag(screen_win, LV_OBJ_FLAG_SCROLLABLE);
 
-	l = lv_label_create(screen_win);
+	l = screen_title = lv_label_create(screen_win);
 	lv_obj_set_style_text_font(l, f_head, 0);
 	lv_obj_set_style_text_color(l, lv_color_hex(C_TEXT), 0);
 	lv_label_set_text(l, a->name);
 	lv_obj_set_pos(l, S(24), S(20));
 
-	b = lv_button_create(screen_win);
+	b = screen_close_button = lv_button_create(screen_win);
 	lv_obj_set_size(b, S(140), S(48));
 	lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -S(16), S(8));
 	lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD_HI), 0);
 	lv_obj_set_style_shadow_width(b, 0, 0);
 	lv_obj_add_event_cb(b, screen_close, LV_EVENT_CLICKED, NULL);
-	l = lv_label_create(b);
+	l = screen_close_label = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_body, 0);
 	lv_label_set_text(l, tr("Close"));
 	lv_obj_center(l);
@@ -3544,6 +3549,11 @@ void apps_init(void)
 void apps_poll(void)
 {
 	static uint32_t t_conf;
+	static uint32_t app_colors[UI_COLOR_COUNT];
+	bool colors_changed = memcmp(app_colors, ui_colors, sizeof(app_colors)) != 0;
+
+	if (colors_changed)
+		memcpy(app_colors, ui_colors, sizeof(app_colors));
 
 	fetch_poll();
 	pic_poll();
@@ -3552,7 +3562,7 @@ void apps_poll(void)
 	watch_poll();
 	appbus_poll(on_bus);
 	for (int i = 0; i < napps; i++)
-		if (want_update[i]) {
+		if (colors_changed || want_update[i]) {
 			want_update[i] = false;
 			update_app(&apps[i]);
 		}
