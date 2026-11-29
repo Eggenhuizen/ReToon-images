@@ -124,7 +124,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	12
+#define APPS_API	13
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -2836,7 +2836,12 @@ static JSValue js_tile(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 
 static JSValue js_screen(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
 {
-	return set_fn(ctx, &app_of(ctx)->screen_fn, argc, argv);
+	struct app *a = app_of(ctx);
+	JSValue result = set_fn(ctx, &a->screen_fn, argc, argv);
+
+	if (!JS_IsException(result))
+		a->immersive_screen = false;
+	return result;
 }
 
 /* A viewer that uses the entire screen and closes on a tap. */
