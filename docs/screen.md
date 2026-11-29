@@ -28,6 +28,9 @@ was unusably slow. The native screen idles at a few percent.
 - **Dimmed:** when the screen dims, the home page can show a page of its
   own, full screen without the bar (a big clock, for example). The touch that
   wakes the screen only shows the normal home page; it presses nothing.
+  In the page editor, select **Home page (dimmed)** and choose **Active
+  palette** to follow the regular dashboard or **Night palette** to use
+  the configured Night colours while the screen is dimmed.
 - **Screen off at night** (web interface, Screen, Brightness): while the
   thermostat is on Sleep ("Screen off while the thermostat is on Sleep"),
   and/or between two times ("Screen off from ... until ...", for example
