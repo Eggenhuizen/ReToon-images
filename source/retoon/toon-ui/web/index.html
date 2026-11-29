@@ -121,6 +121,11 @@
   <div class="sc-page" data-page="theme">
     <form id="f-theme" class="panel">
       <h2>Dashboard theme</h2>
+      <label>Theme mode <select name="theme_mode">
+        <option value="night">Night</option>
+        <option value="day">Day</option>
+        <option value="auto">Automatic</option>
+      </select></label>
       <label>Dashboard font <select name="dashboard_font">
         <option value="inter">Inter</option>
         <option value="sourcesans3">Source Sans 3</option>
@@ -134,11 +139,6 @@
         <option value="roboto">Roboto</option>
       </select></label>
       <p class="hint">Inter is the default. Changing the font restarts the screen interface. Clocks keep their existing font.</p>
-      <label>Theme mode <select name="theme_mode">
-        <option value="night">Night</option>
-        <option value="day">Day</option>
-        <option value="auto">Automatic</option>
-      </select></label>
       <p>Automatic follows Home Assistant’s sun state when available and uses these local times otherwise.</p>
       <label>Day starts at <input type="time" name="theme_day_from"></label>
       <label>Night starts at <input type="time" name="theme_night_from"></label>

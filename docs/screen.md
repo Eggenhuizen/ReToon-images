@@ -25,9 +25,10 @@ was unusably slow. The native screen idles at a few percent.
   night from) when Home Assistant is not connected. For each of the two you
   can choose the background, card, text and accent colour. Colours chosen
   for a single card stay as they are.
-- **Dashboard font** (Screen, Theme): Inter is the default. The other fonts
-  are bundled for offline use. Saving a different font restarts the screen
-  interface. The native clocks and Clock Studio retain their existing fonts.
+- **Dashboard font** (Screen, Theme, below the theme mode): Inter is the
+  default. The other fonts are bundled for offline use. Saving a different font
+  restarts the screen interface. Native clocks and Clock Studio retain their
+  existing fonts.
 - **Dimmed:** when the screen dims, the home page can show a page of its
   own, full screen without the bar (a big clock, for example). The touch that
   wakes the screen only shows the normal home page; it presses nothing.
