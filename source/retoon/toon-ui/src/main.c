@@ -564,6 +564,7 @@ static void dim_poll(void)
 	static bool dim_grey;
 	static int seen = -1;		/* the backlight at the last look */
 	static uint32_t t_bl, raised_at;
+	static uint32_t off_at;		/* when someone else switched it off; 0 not */
 	/* the screen off at night: while the thermostat is on Sleep, and/or
 	   between two times (minutes of the day, -1 not set) */
 	static bool sleep_off, off_mode;
@@ -645,7 +646,7 @@ apply:
 				off_mode = true;
 		}
 		/* already dimmed: off now, or back to the dimmed level */
-		if (off_mode != was && saved >= 0) {
+		if (off_mode != was && saved >= 0 && !off_at) {
 			backlight_set(off_mode ? 0 : dim_level);
 			seen = -1;	/* our own change, no wake */
 		}
@@ -654,43 +655,54 @@ apply:
 	/* off at night also without dimming: after half a minute */
 	int after = off_mode && dim_after <= 0 ? 30 : dim_after;
 
-	/* the backlight raised by someone else (Home Assistant, a dashboard
-	   action): a wake as by a touch, and the dim timer counts from then.
-	   A dimmed screen was otherwise left bright until the next touch. */
+	/* the backlight changed by someone else (Home Assistant, a dashboard
+	   action). Raised: a wake as by a touch, and the dim timer counts from
+	   then (a dimmed screen was otherwise left bright until the next
+	   touch). Switched off while bright: as dimmed, so that a touch wakes
+	   it again, to the normal brightness. The dim timer is only looked at
+	   right after this, or a raise between two looks was dimmed at once. */
 	if (now - t_bl >= 250 || !t_bl) {
 		int cur = backlight_get();
 
 		t_bl = now;
 		if (seen >= 0 && cur > seen) {
 			raised_at = now;
+			off_at = 0;
 			if (saved >= 0) {
 				set_grey(false);
 				dash_dim(false);
 				saved = -1;
 			}
+		} else if (seen > 0 && !cur && saved < 0) {
+			saved = normal > 0 ? normal : seen;
+			off_at = now ? now : 1;
+			dash_dim(true);
 		}
 		seen = cur;
+		/* untouched for a while: dimmed (or off at night) */
+		if (saved < 0 && after > 0 && idle > (uint32_t)after * 1000 &&
+		    now - raised_at > (uint32_t)after * 1000 && cur > level) {
+			saved = cur;
+			backlight_set(level);
+			seen = -1;	/* our own change */
+			set_grey(dim_grey);
+			dash_dim(true);
+		}
 	}
 	/* untouched for a while: back to the home page (once, it then is) */
 	if (home_after > 0 && idle > (uint32_t)home_after * 1000 && dash_current() != 0)
 		dash_show(0);
-	if (saved < 0 && after > 0 && idle > (uint32_t)after * 1000 &&
-	    now - raised_at > (uint32_t)after * 1000) {
-		int cur = backlight_get();
-
-		if (cur > level) {
-			saved = cur;
-			backlight_set(level);
-			set_grey(dim_grey);
-			dash_dim(true);
-		}
-	} else if (saved >= 0 && (idle < 1500 || after <= 0)) {
+	/* a touch wakes the screen; switched off by someone else, only a touch
+	   after that (also with dimming off) */
+	if (saved >= 0 && (off_at ? idle < now - off_at : idle < 1500 || after <= 0)) {
 		/* the touch that wakes the screen also presses what is under it:
 		   the dimmed screen still shows the page */
 		backlight_set(saved);
 		set_grey(false);
 		dash_dim(false);
 		saved = -1;
+		off_at = 0;
+		seen = -1;	/* our own change, no raise */
 	}
 }
 

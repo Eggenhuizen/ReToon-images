@@ -177,6 +177,19 @@ const entName = id => {
 
 /* ---- the page editor ---------------------------------------------------- */
 
+/* a page's "path" (as in Home Assistant), made from its name the first time
+   a card is to open it, and kept when it is renamed */
+function pagePath(v) {
+  if (!v.path) {
+    const base = (v.title || 'page').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
+    const first = /^[0-9]/.test(base) ? 'page-' + base : base;
+    let p = first, n = 2;
+    while (dash.views.some(o => o !== v && o.path === p)) p = first + '-' + n++;
+    v.path = p;
+  }
+  return v.path;
+}
 const view = () => curDim && dash.views[0] && dash.views[0].dimmed ? dash.views[0].dimmed : dash.views[cur];
 /* the dimmed page belongs to the home page, the first one: it moves along */
 function keepDimHome() {
@@ -291,11 +304,60 @@ function cardSummary(c) {
 }
 const shown = c => SUPPORTED.includes(c.type) || c.entity || Array.isArray(c.entities);
 
+function duplicatePage(source, index) {
+  if (dash.views.length >= MAX_VIEWS) return alert(T`At most ${MAX_VIEWS} pages fit on the Toon.`);
+  const copy = JSON.parse(JSON.stringify(source));
+  const title = T`Copy of ${source.title || T`Page ${index + 1}`}`;
+  copy.title = title;
+  for (let n = 2; dash.views.some(v => v.title === copy.title); n++)
+    copy.title = `${title} (${n})`;
+  // The dimmed page belongs to the first page; imported navigation paths must stay unique.
+  delete copy.dimmed;
+  delete copy.path;
+  dash.views.splice(index + 1, 0, copy);
+  cur = index + 1;
+  render();
+  dirty();
+}
+
+function copyCard(card, target, limit = Infinity) {
+  const cards = cardsOf(target), copy = JSON.parse(JSON.stringify(card));
+  const { w, h } = card.position || defaultSize(card);
+  const original = card.position && card.position.y + h <= limit && fits(cards, null, card.position) ? card.position : null;
+  const position = original || freePlace(cards, Math.min(GRID_COLS, w), h);
+  if (position.y + position.h > limit) {
+    alert(T('There is no room for this card on the dimmed page.'));
+    return false;
+  }
+  copy.position = { ...position };
+  cards.push(copy);
+  render();
+  dirty();
+  return true;
+}
+
+function chooseCardDestination(card, source) {
+  const dialog = $('#copy-card-dialog'), select = $('#copy-card-page');
+  const targets = dash.views.map((v, i) => ({ view: v, label: v.title || T`Page ${i + 1}` }));
+  if (dash.views[0]?.dimmed)
+    targets.push({ view: dash.views[0].dimmed, label: T('Home page (dimmed)'), limit: 8 });
+  const choices = targets.filter(t => t.view !== source);
+  select.replaceChildren(...choices.map((t, i) => el('option', { value: i, textContent: t.label, translate: false })));
+  $('#copy-card-form').onsubmit = ev => {
+    ev.preventDefault();
+    const target = choices[Number(select.value)];
+    if (target && copyCard(card, target.view, target.limit))
+      dialog.close();
+  };
+  dialog.showModal();
+}
+
 function render() {
   keepDimHome();
   const vl = $('#views');
   vl.replaceChildren(...dash.views.flatMap((v, i) => [el('li', { className: i === cur && !curDim ? 'on' : '', onclick: () => selectView(i) },
-    el('span', { className: 't', textContent: v.title || T`Page ${i + 1}`, translate: false }),
+    el('span', { className: 't' }, el('span', { textContent: v.title || T`Page ${i + 1}`, translate: false }),
+      ...(v.subview && i ? [el('small', { textContent: T('from a card') })] : [])),
     iconBtn('↑', 'Move up', () => { move(dash.views, i, -1); if (cur === i) cur--; else if (cur === i - 1) cur++; }),
     iconBtn('↓', 'Move down', () => { move(dash.views, i, 1); if (cur === i) cur++; else if (cur === i + 1) cur--; }),
     iconBtn('✕', 'Remove this page', () => {
@@ -323,11 +385,12 @@ function render() {
   props.replaceChildren(
     field('Name', v.title || '', x => {
       v.title = x;	/* update in place: redrawing would take the focus away */
-      const li = $('#views li.on .t');
+      const li = $('#views li.on .t > span');
       if (li) li.textContent = x || T`Page ${cur + 1}`;
       $('#cards-title').textContent = T`Cards on "${x || 'this page'}"`;
     }),
     field('Icon', v.icon || '', x => { if (x) v.icon = x; else delete v.icon; }, 'mdi:home'),
+    el('button', { type: 'button', textContent: 'Duplicate page', onclick: () => duplicatePage(v, cur) }),
     el('p', { className: 'hint' }, 'Icon names come from ',
       el('a', { href: 'https://pictogrammers.com/library/mdi/', target: '_blank', textContent: 'Material Design Icons', style: 'color:var(--accent)' }),
       ', for example mdi:sofa.'),
@@ -341,7 +404,15 @@ function render() {
         if (curDim) api('ui', 'view dim\n').then(() => setTimeout(refreshScreen, 700)).catch(() => {});
       };
       return el('label', { className: 'check' }, cb, el('span', { textContent: 'Different page when the screen is dimmed' }));
-    })()] : []));
+    })()] : [(() => {
+      const cb = el('input', { type: 'checkbox', checked: !!v.subview });
+      cb.onchange = () => {
+        if (cb.checked) { v.subview = true; pagePath(v); } else delete v.subview;
+        dirty(); render();
+      };
+      return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Not in the navigation bar, only opened from a card' })),
+        el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' }));
+    })()]));
 
   const cards = cardsOf(v);
   const rows = Math.max(pageRows(), ...cards.map(c => c.position.y + c.position.h)) + 1;
@@ -423,6 +494,12 @@ function gridCard(cards, ci) {
     el('small', { className: 'size' }),
     el('span', { className: 'grip', textContent: '⠿', title: 'Drag to move' }),
     el('div', { className: 'tools' },
+      el('button', { type: 'button', className: 'icon', textContent: '⧉', title: 'Duplicate card',
+        onclick: ev => { ev.stopPropagation(); copyCard(c, view(), curDim ? 8 : Infinity); } }),
+      ...(dash.views.length > 1 || dash.views[0]?.dimmed ? [
+        el('button', { type: 'button', className: 'icon', textContent: '↗', title: 'Copy card to another page',
+          onclick: ev => { ev.stopPropagation(); chooseCardDestination(c, view()); } })
+      ] : []),
       iconBtn('✕', 'Remove', () => cards.splice(ci, 1), 'danger')),
     el('span', { className: 'rs', title: 'Drag to change the size' }));
   e.size = e.querySelector('.size');
@@ -610,18 +687,31 @@ function optionPicker(c, feat) {
    action (tap_action "perform-action"), optionally after "Are you sure?" */
 function tapEditor(c) {
   const ta = c.tap_action || {};
-  const kind = ta.action === 'none' ? 'none' : ta.action === 'perform-action' || ta.action === 'call-service' ? 'action' : '';
-  const sel = el('select', {}, [['', 'Its usual thing (switch, press...)'], ['none', 'Nothing'], ['action', 'Perform an action']]
+  const kind = ta.action === 'none' ? 'none' : ta.action === 'navigate' ? 'navigate' :
+    ta.action === 'perform-action' || ta.action === 'call-service' ? 'action' : '';
+  const sel = el('select', {}, [['', 'Its usual thing (switch, press...)'], ['none', 'Nothing'], ['navigate', 'Open a page'], ['action', 'Perform an action']]
     .map(([k, v]) => el('option', { value: k, textContent: v, selected: kind === k })));
   const out = [el('label', { textContent: 'When tapped' }, sel)];
   const act = el('div', { hidden: kind !== 'action' });
+  /* the page to open: by its "path", which a page gets when it is chosen */
+  const page = el('select', {}, el('option', { value: '', textContent: '-' }),
+    ...dash.views.map((v, i) => el('option', { value: i, textContent: (v.title || T`Page ${i + 1}`) + (v.subview && i ? ' (' + T('from a card') + ')' : ''),
+      selected: kind === 'navigate' && !!v.path && (ta.navigation_path || '').split('/').pop() === v.path })));
+  page.onchange = () => {
+    const v = dash.views[page.value];
+    c.tap_action = v ? { action: 'navigate', navigation_path: '/' + pagePath(v) } : { action: 'navigate' };
+  };
+  const nav = el('label', { textContent: 'Page', hidden: kind !== 'navigate' }, page);
   sel.onchange = () => {
     if (!sel.value) delete c.tap_action;
     else if (sel.value === 'none') c.tap_action = { action: 'none' };
+    else if (sel.value === 'navigate') page.onchange();
     else c.tap_action = { action: 'perform-action', perform_action: '', target: { entity_id: c.entity || '' } };
     act.hidden = sel.value !== 'action';
+    nav.hidden = sel.value !== 'navigate';
     if (sel.value === 'action') fill();
   };
+  out.push(nav);
   const fill = () => {
     const a = c.tap_action;
     const svc = el('input', { value: a.perform_action || a.service || '', placeholder: 'script.turn_on' });
@@ -885,6 +975,8 @@ function editCard(cards, index, at) {
     }
     if (c.tap_action && c.tap_action.action === 'perform-action' && !/^[a-z_]+\.[a-z0-9_]+$/.test(c.tap_action.perform_action || ''))
       return alert('Give the action as domain.action, for example script.turn_on.');
+    if (c.tap_action && c.tap_action.action === 'navigate' && !c.tap_action.navigation_path)
+      return alert('Choose the page to open.');
     if (c.type !== 'thermostat' && c.type !== 'custom:toon-clock') delete c.style;
     if (c.type !== 'custom:toon-clock' || c.style !== 'analog') { for (const k of ['seconds', 'dial_color', 'hands_color', 'marks_color', 'minute_marks_color']) delete c[k]; }
     if (c.type !== 'custom:toon-clock') delete c.background;
@@ -2363,6 +2455,7 @@ $('#add-view').onclick = () => {
   if (dash.views.length >= MAX_VIEWS) return alert(T`At most ${MAX_VIEWS} pages fit on the Toon.`);
   dash.views.push({ title: 'New page', type: 'retoon-grid', cards: [] }); cur = dash.views.length - 1; curDim = false; render(); dirty(); };
 $('#add-section').onclick = () => editCard(cardsOf(view()), -1);
+$('#copy-card-cancel').onclick = () => $('#copy-card-dialog').close();
 window.onbeforeunload = () => JSON.stringify(dash) !== saved ? 'Unsaved changes' : undefined;
 
 /* The explanation of a setting sits behind a "?" next to it and shows when

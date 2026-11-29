@@ -49,6 +49,9 @@ struct card {
 
 static lv_obj_t *bar, *nav, *content, *clock_lbl, *wifi_icon, *ha_icon, *mqtt_icon;
 static lv_obj_t *views[MAX_VIEWS], *navbtn[MAX_VIEWS];
+/* "subview": true, as in Home Assistant: not in the navigation bar, opened
+   from a card (tap_action navigate), and skipped by a swipe */
+static bool subview[MAX_VIEWS];
 static cJSON *doc;
 static struct card *cards;
 static int nviews, cur, columns = 2, std_columns = 2;
@@ -553,17 +556,26 @@ static void do_tap(struct card *c)
 	if (action && !strcmp(action, "none"))
 		return;
 	if (action && !strcmp(action, "navigate")) {
-		const char *path = jstr(ta, "navigation_path");
+		const char *path = jstr(ta, "navigation_path"), *last;
 		int i = 0;
 		cJSON *v;
 
+		if (!path)
+			return;
+		/* Home Assistant's "/dashboard/page": the last part is the
+		   page's "path", or its number (counted from 0) */
+		last = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 		cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(doc, "views")) {
 			const char *vp = jstr(v, "path");
 
-			if (path && vp && strstr(path, vp) && !strcmp(strstr(path, vp), vp))
+			if (i < nviews && vp && !strcmp(vp, last)) {
 				dash_show(i);
+				return;
+			}
 			i++;
 		}
+		if (*last >= '0' && *last <= '9' && atoi(last) < nviews)
+			dash_show(atoi(last));
 		return;
 	}
 	if (action && (!strcmp(action, "perform-action") || !strcmp(action, "call-service"))) {
@@ -3087,10 +3099,16 @@ static void slide_anim(lv_obj_t *o, int32_t from, int32_t to, bool last)
 /* show the next (dir 1) or previous (dir -1) page, sliding it in */
 static void dash_slide(int dir)
 {
-	int old = cur;
+	int old = cur, to = cur;
 
 	slide_stop();
-	dash_show(cur + dir);
+	/* the next page in the bar: a subview is only opened from a card */
+	for (int k = 0; k < nviews; k++) {
+		to = (to + dir + nviews) % nviews;
+		if (!subview[to])
+			break;
+	}
+	dash_show(to);
 	if (!page_anim || cur == old)
 		return;
 	slide_old = views[old];
@@ -3271,6 +3289,12 @@ uint32_t ui_colors[UI_COLOR_COUNT] = { 0x000000, 0x151a23, 0x1c222d, 0x283040, 0
 static uint32_t theme_palettes[2][UI_COLOR_COUNT];
 static enum { THEME_NIGHT, THEME_DAY, THEME_AUTO } theme_mode;
 static int theme_day_from, theme_night_from;
+static bool theme_day_now;	/* the day palette is in use */
+
+bool dash_theme_day(void)
+{
+	return theme_day_now;
+}
 
 static int theme_minutes(const char *value, int fallback)
 {
@@ -3339,6 +3363,7 @@ static bool theme_apply(void)
 			}
 		}
 	}
+	theme_day_now = day;
 	if (!memcmp(ui_colors, theme_palettes[day], sizeof(ui_colors)))
 		return false;
 	memcpy(ui_colors, theme_palettes[day], sizeof(ui_colors));
@@ -3459,6 +3484,9 @@ void dash_load(void)
 			lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
 		}
 		navbtn[nviews] = b;
+		subview[nviews] = nviews && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "subview"));
+		if (subview[nviews])
+			lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
 
 		page = new_page(content, SCREEN_H - BAR_H);
 		views[nviews++] = page;

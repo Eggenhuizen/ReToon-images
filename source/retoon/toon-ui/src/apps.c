@@ -107,6 +107,11 @@
  * a part of a ring as one object (a meter's band); x, y its centre, r the
  * middle of the band, start/end in degrees (0 right, clockwise; 180-360 is
  * the upper half). el.set on an arc changes any of these.
+ * Level 13: retoon.theme, "day" or "night": the palette the screen shows
+ * (Screen, Theme), for an app's own colours next to the theme names. When
+ * the theme switches, the cards are made again, so an app draws again.
+ * el.image({cover: true}) fills its area (w x h) and cuts off what sticks
+ * out, instead of fitting the whole picture inside it.
  */
 #include <ctype.h>
 #include <curl/curl.h>
@@ -124,7 +129,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	12
+#define APPS_API	13
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -1897,6 +1902,7 @@ static void fetch_poll(void)
 struct pic_use {
 	lv_obj_t *o;
 	lv_obj_t *note;			/* a popup's "no picture", shown after a failure */
+	bool cover;			/* fill the area, the rest cut off (level 13) */
 	struct pic *p;
 	struct pic_use *next;
 };
@@ -2444,6 +2450,23 @@ static bool pic_shown(const struct pic *p)
 	return false;
 }
 
+/* a picture into one of its objects; with cover it is scaled up around its
+   middle until it fills the area (it is decoded to fit inside it), and
+   what sticks out is cut off by the box around it (js_image) */
+static void pic_show(struct pic_use *u, lv_draw_buf_t *buf)
+{
+	uint32_t w, h;
+
+	lv_image_set_src(u->o, buf);
+	if (!u->cover || !buf || !buf->header.w || !buf->header.h)
+		return;
+	w = buf->header.w;
+	h = buf->header.h;
+	lv_image_set_pivot(u->o, w / 2, h / 2);
+	lv_image_set_scale(u->o, LV_MAX(((uint32_t)u->p->w * 256 + w - 1) / w,
+					 ((uint32_t)u->p->h * 256 + h - 1) / h));
+}
+
 /* a new picture (pixels B, G, R, A) into a draw buffer of its own */
 static void pic_set(struct pic *p, const uint8_t *px, int w, int h)
 {
@@ -2455,7 +2478,7 @@ static void pic_set(struct pic *p, const uint8_t *px, int w, int h)
 		memcpy(b->data + y * b->header.stride, px + (size_t)y * w * 4, (size_t)w * 4);
 	p->buf = b;
 	for (struct pic_use *u = p->uses; u; u = u->next)
-		lv_image_set_src(u->o, b);
+		pic_show(u, b);
 	if (old) {
 		lv_image_cache_drop(old);
 		lv_draw_buf_destroy(old);
@@ -2608,11 +2631,13 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	JSValueConst opts = argc > 0 ? argv[0] : JS_UNDEFINED;
 	char *url = opt_str(ctx, opts, "url"), *camera = opt_str(ctx, opts, "camera"), *user, *password, *auth;
 	bool stream = opt_bool(ctx, opts, "stream");
+	bool cover = opt_bool(ctx, opts, "cover");
 	struct pic *p;
 	struct pic_use *u;
 	double every = 0, fps = 5;
 	int w, h;
 	JSValue hv;
+	lv_obj_t *box = NULL;	/* cover: the area, which cuts off the rest */
 
 	if (!parent) {
 		free(url);
@@ -2637,12 +2662,24 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 		free(url);
 		return JS_ThrowTypeError(ctx, "image needs an http or https url, or a camera");
 	}
-	o = lv_image_create(parent);
-	lv_obj_set_size(o, S(320), S(240));
+	if (cover) {
+		/* the picture is scaled up past the area (pic_show): a box of
+		   that size around it, as boxes cut off their children */
+		box = plain_box(parent);
+		lv_obj_set_size(box, S(320), S(240));
+		lv_obj_set_style_clip_corner(box, true, 0);
+		apply_opts(ctx, box, opts);
+		o = lv_image_create(box);
+		lv_obj_set_size(o, lv_obj_get_style_width(box, 0), lv_obj_get_style_height(box, 0));
+		lv_obj_center(o);
+	} else {
+		o = lv_image_create(parent);
+		lv_obj_set_size(o, S(320), S(240));
+		lv_obj_set_style_clip_corner(o, true, 0);
+		apply_opts(ctx, o, opts);
+	}
 	lv_obj_add_flag(o, LV_OBJ_FLAG_EVENT_BUBBLE);
 	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_CENTER);
-	lv_obj_set_style_clip_corner(o, true, 0);
-	apply_opts(ctx, o, opts);
 	w = lv_obj_get_style_width(o, 0);
 	h = lv_obj_get_style_height(o, 0);
 	opt_num(ctx, opts, "every", &every);
@@ -2699,14 +2736,15 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	u = calloc(1, sizeof(*u));
 	u->o = o;
 	u->p = p;
+	u->cover = cover;
 	u->next = p->uses;
 	p->uses = u;
 	lv_obj_add_event_cb(o, on_pic_delete, LV_EVENT_DELETE, u);
 	if (p->buf)
-		lv_image_set_src(o, p->buf);
+		pic_show(u, p->buf);
 	else if (!p->stream && !p->loading && !p->decoding && (!p->got || now_ms() - p->got > 5000))
 		pic_fetch(p);	/* a stream: pic_poll opens it once it is on the screen */
-	return el_new(ctx, o);
+	return el_new(ctx, box ? box : o);
 }
 
 /*
@@ -3355,6 +3393,13 @@ static JSValue js_sound(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	return JS_UNDEFINED;
 }
 
+/* retoon.theme: "day" or "night", the palette the screen shows */
+static JSValue js_theme(JSContext *ctx, JSValueConst this)
+{
+	(void)this;
+	return JS_NewString(ctx, dash_theme_day() ? "day" : "night");
+}
+
 static const JSCFunctionListEntry retoon_funcs[] = {
 	JS_CFUNC_DEF("notify", 2, js_notify),
 	JS_CFUNC_DEF("sound", 2, js_sound),
@@ -3370,6 +3415,7 @@ static const JSCFunctionListEntry retoon_funcs[] = {
 	JS_CFUNC_DEF("publish", 3, js_publish),
 	JS_CFUNC_DEF("subscribe", 2, js_subscribe),
 	JS_CFUNC_DEF("unsubscribe", 1, js_unsubscribe),
+	JS_CGETSET_DEF("theme", js_theme, NULL),
 };
 
 /* the manifest's defaults with the saved settings over them */

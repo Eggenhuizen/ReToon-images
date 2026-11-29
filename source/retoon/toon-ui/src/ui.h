@@ -157,6 +157,7 @@ void dash_load(void);
 void dash_poll(void);
 void dash_show(int view);
 int dash_current(void);		/* the page shown, 0 = the home page */
+bool dash_theme_day(void);	/* the day palette in use (Screen, Theme) */
 /* show (true) or hide the home page's dimmed page; false if there is none */
 bool dash_dim(bool on);
 int dash_view(void);
