@@ -660,7 +660,9 @@ function editCard(cards, index, at) {
   const isNew = index < 0;
   const c = isNew ? { type: 'tile' } : JSON.parse(JSON.stringify(cards[index]));
   const body = $('#dlg-body'), dlg = $('#dlg');
-  const KINDS = { ...TYPES, ...ENERGY };
+  const appKinds = new Map(apps.filter(a => typeof a.manifest?.cardTypeName === "string" && a.manifest.cardTypeName.trim())
+    .map(a => [`app:${a.dir}`, a]));
+  const KINDS = { ...TYPES, ...ENERGY, ...Object.fromEntries([...appKinds].map(([key, app]) => [key, app.manifest.cardTypeName.trim()])) };
   let raw = !isNew && !KINDS[c.type];
 
   let cardInputs = null;	/* an app card's own settings (the manifest's cardSettings) */
@@ -676,8 +678,21 @@ function editCard(cards, index, at) {
       kids.push(el('p', { className: 'hint', textContent: shown(c) ? 'Card settings as Home Assistant writes them.' :
         T`The ReToon cannot show a "${c.type}" card. You can keep it, change it here, or remove it.` }), ta);
     } else {
-      const type = el('select', {}, Object.entries(KINDS).map(([k, v]) => el('option', { value: k, textContent: v, selected: c.type === k })));
-      type.onchange = () => { c.type = type.value; draw(); };
+      const appKind = c.type === 'custom:retoon-app' && appKinds.get(`app:${c.app}`);
+      const kind = appKind ? `app:${c.app}` : c.type;
+      const type = el('select', {}, Object.entries(KINDS).map(([k, v]) => el('option', { value: k, textContent: v, selected: kind === k })));
+      type.onchange = () => {
+        const shortcut = appKinds.get(type.value);
+        c.type = shortcut ? 'custom:retoon-app' : type.value;
+        if (shortcut && c.app !== shortcut.dir) {
+          c.app = shortcut.dir;
+          delete c.settings;
+        } else if (appKind && !shortcut) {
+          delete c.app;
+          delete c.settings;
+        }
+        draw();
+      };
       kids.push(el('label', { textContent: 'Kind of card' }, type));
       const text = (label, key, ph = '') => {
         const i = el('input', { value: typeof c[key] === 'string' ? c[key] : '', placeholder: ph });
@@ -793,7 +808,7 @@ function editCard(cards, index, at) {
         const sel = el('select', {}, el('option', { value: '', textContent: apps.length ? 'Choose…' : 'No apps installed' }),
           apps.map(a => el('option', { value: a.dir, textContent: a.manifest.name || a.dir, selected: c.app === a.dir })));
         sel.onchange = () => { if (sel.value) c.app = sel.value; else delete c.app; draw(); };
-        kids.push(el('label', { textContent: 'App' }, sel));
+        if (!appKind) kids.push(el('label', { textContent: 'App' }, sel));
         /* settings of this card only, over the app's own (level 10) */
         const cs = ((apps.find(a => a.dir === c.app) || {}).manifest || {}).cardSettings;
         if (Array.isArray(cs) && cs.length) {

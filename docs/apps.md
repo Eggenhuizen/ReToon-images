@@ -37,6 +37,10 @@ editor too, under "For this card only": the same app can then look
 different on two cards, for example a clock on a page and on the dimmed home
 page. Its other settings stay under Apps, the same for every card.
 
+Apps can opt into a named choice in the **Kind of card** list by setting
+`cardTypeName` in their manifest. The choice selects the app and opens its
+card settings directly. The resulting card uses the regular app card format.
+
 An app whose `api` is higher than this ReToon supports cannot be installed:
 the button says "Needs a newer ReToon".
 
