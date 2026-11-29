@@ -36,7 +36,7 @@ const NL = {
   'Show my dashboards': 'Mijn dashboards tonen', 'Close': 'Sluiten', 'Brightness': 'Helderheid',
   'Normal brightness (%)': 'Normale helderheid (%)', 'Dim after (seconds, 0 = never)': 'Dimmen na (seconden, 0 = nooit)',
   'Dimmed brightness (%)': 'Gedimde helderheid (%)', 'Screen off at night': 'Scherm uit in de nacht', 'Page behaviour': 'Gedrag van de pagina\'s', 'Other': 'Overig', 'Instead of dimming, the screen goes off after the dim time (half a minute when it does not dim). A touch wakes it.': 'In plaats van dimmen gaat het scherm na de dimtijd uit (na een halve minuut als het niet dimt). Een aanraking maakt het wakker.', 'Screen off while the thermostat is on Sleep': 'Scherm uit als de thermostaat op Slapen staat', 'Screen off from': 'Scherm uit van', 'until': 'tot', 'Grey instead of colour while dimmed': 'Grijs in plaats van kleur als het scherm gedimd is',
-  'Theme': 'Thema', 'Dashboard font': 'Dashboardlettertype', 'Inter is the default. Changing the font restarts the screen interface. Clocks keep their existing font.': 'Inter is de standaard. Een ander lettertype herstart de scherminterface. Klokken behouden hun lettertype.', 'Dashboard theme': 'Dashboardthema', 'Theme mode': 'Themastand', 'Day': 'Dag', 'Night': 'Nacht', 'Automatic': 'Automatisch',
+  'Theme': 'Thema', 'Dashboard theme': 'Dashboardthema', 'Theme mode': 'Themastand', 'Day': 'Dag', 'Night': 'Nacht', 'Automatic': 'Automatisch',
   'Automatic follows Home Assistant’s sun state when available and uses these local times otherwise.': 'Automatisch volgt indien beschikbaar de zonnestatus van Home Assistant en gebruikt anders deze lokale tijden.',
   'Day starts at': 'Dag begint om', 'Night starts at': 'Nacht begint om', 'Day palette': 'Dagpalet', 'Night palette': 'Nachtpalet',
   'Background': 'Achtergrond', 'Card background': 'Kaartachtergrond', 'Text color': 'Tekstkleur', 'Accent color': 'Accentkleur',
@@ -401,6 +401,7 @@ const NL = {
   'Keep a log of thermostat changes': 'Wijzigingen van de thermostaat bijhouden',
   'A line for each change of the target, preset, hold or week program, with where it came from: the screen, the web interface, Home Assistant, an app, or the week program itself. Kept on the Toon, also over a restart. Off by default.': 'Een regel voor elke wijziging van de doeltemperatuur, stand, tijdelijke of vaste keuze of het weekprogramma, met waar die vandaan kwam: het scherm, de webinterface, Home Assistant, een app of het weekprogramma zelf. Bewaard op de Toon, ook na een herstart. Standaard uit.',
   'Show the log': 'Log tonen', 'Nothing logged yet.': 'Nog niets bijgehouden.', 'The log is off.': 'Het bijhouden staat uit.',
+  'Dashboard font': 'Dashboardlettertype', 'Inter is the default. Changing the font restarts the screen interface. Clocks keep their existing font.': 'Inter is de standaard. Een ander lettertype herstart de scherminterface. Klokken behouden hun lettertype.',
 };
 
 /* texts the Toon's programs make with values in them */
