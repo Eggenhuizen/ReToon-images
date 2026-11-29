@@ -719,7 +719,7 @@ static void on_draw(lv_event_t *ev)
 	}
 	if (!any) {
 		draw_text(layer, empty_text(g, p), ar.x1, (ar.y1 + ar.y2) / 2 - S(10),
-			  lv_area_get_width(&ar), LV_TEXT_ALIGN_CENTER, C_MUTED);
+			  lv_area_get_width(&ar), LV_TEXT_ALIGN_CENTER, ui_palette_for(g->root)[UI_COLOR_MUTED]);
 		return;
 	}
 	/* round steps (1, 2, 2.5 or 5 times a power of ten), two to four of them;
@@ -769,7 +769,8 @@ static void on_draw(lv_event_t *ev)
 
 			draw_line(layer, x0, y, x1, y, GRID, 1);
 			snprintf(buf, sizeof(buf), "%.*f", dec, fabs(v) < tick / 1000 ? 0 : v);
-			draw_text(layer, buf, ar.x1, y - S(10), S(54), LV_TEXT_ALIGN_RIGHT, C_MUTED);
+			draw_text(layer, buf, ar.x1, y - S(10), S(54), LV_TEXT_ALIGN_RIGHT,
+				  ui_palette_for(g->root)[UI_COLOR_MUTED]);
 		}
 		for (int i = 0; i <= 3; i++) {
 			time_t t = ws + (now - ws) * i / 3;
@@ -782,7 +783,7 @@ static void on_draw(lv_event_t *ev)
 				strftime(buf, sizeof(buf), "%H:%M", &tm);
 			draw_text(layer, buf, i == 0 ? x0 : i == 3 ? x1 - S(80) : x - S(40), y1 + S(6), S(80),
 				  i == 0 ? LV_TEXT_ALIGN_LEFT : i == 3 ? LV_TEXT_ALIGN_RIGHT :
-				  LV_TEXT_ALIGN_CENTER, C_MUTED);
+				  LV_TEXT_ALIGN_CENTER, ui_palette_for(g->root)[UI_COLOR_MUTED]);
 		}
 	}
 

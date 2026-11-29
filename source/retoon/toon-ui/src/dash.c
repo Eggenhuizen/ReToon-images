@@ -979,9 +979,8 @@ static void set_options(struct card *c, cJSON *options, const char *current)
 
 static void gauge_update(struct card *c, struct entity *e);
 
-static void card_update(void *user)
+static void update_card(struct card *c)
 {
-	struct card *c = user;
 	struct entity *e = ent_get(c->ent);
 	const char *name = jstr(c->cfg, "name"), *icon = jstr(c->cfg, "icon");
 	char domain[32], buf[160];
@@ -1180,6 +1179,16 @@ static void card_update(void *user)
 			}
 		}
 	}
+}
+
+static void card_update(void *user)
+{
+	struct card *c = user;
+	const uint32_t *previous = ui_colors;
+
+	ui_colors = ui_palette_for(c->root);
+	update_card(c);
+	ui_colors = previous;
 }
 
 static struct card *new_card(cJSON *cfg, const char *entity)
@@ -3266,9 +3275,21 @@ static void drop_hot_water(cJSON *list)
 }
 
 
-uint32_t ui_colors[UI_COLOR_COUNT] = { 0x000000, 0x151a23, 0x1c222d, 0x283040, 0xe9edf3, 0x8c96a8, 0x4da3ff, 0x193550, 0xa6d7ff, 0x4caf50, 0xffb300, 0xef5350 };
+static uint32_t active_colors[UI_COLOR_COUNT] = { 0x000000, 0x151a23, 0x1c222d, 0x283040, 0xe9edf3, 0x8c96a8, 0x4da3ff, 0x193550, 0xa6d7ff, 0x4caf50, 0xffb300, 0xef5350 };
 
 static uint32_t theme_palettes[2][UI_COLOR_COUNT];
+const uint32_t *ui_colors = active_colors;
+static bool dim_night_palette;
+
+const uint32_t *ui_palette_for(lv_obj_t *obj)
+{
+	if (dim_night_palette && dimpage) {
+		for (; obj; obj = lv_obj_get_parent(obj))
+			if (obj == dimpage)
+				return theme_palettes[0];
+	}
+	return active_colors;
+}
 static enum { THEME_NIGHT, THEME_DAY, THEME_AUTO } theme_mode;
 static int theme_day_from, theme_night_from;
 
@@ -3339,9 +3360,9 @@ static bool theme_apply(void)
 			}
 		}
 	}
-	if (!memcmp(ui_colors, theme_palettes[day], sizeof(ui_colors)))
+	if (!memcmp(active_colors, theme_palettes[day], sizeof(active_colors)))
 		return false;
-	memcpy(ui_colors, theme_palettes[day], sizeof(ui_colors));
+	memcpy(active_colors, theme_palettes[day], sizeof(active_colors));
 	return true;
 }
 
@@ -3474,9 +3495,15 @@ void dash_load(void)
 		vi++;
 	}
 	v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 0), "dimmed");
+	const char *dim_palette = jstr(v, "palette");
+	dim_night_palette = dim_palette && !strcmp(dim_palette, "night");
 	if (nviews && cJSON_IsObject(v)) {
 		/* the whole screen, without the bar: 8 rows, the margins
 		   above and below a little smaller to fit them */
+		const uint32_t *previous = ui_colors;
+
+		if (dim_night_palette)
+			ui_colors = theme_palettes[0];
 		dimpage = new_page(lv_obj_get_parent(content), SCREEN_H);
 		lv_obj_set_style_pad_ver(dimpage, LV_MAX(0, (SCREEN_H - ROW_H(DIM_ROWS)) / 2), 0);
 		/* over the pages: covered where it has no cards */
@@ -3487,6 +3514,7 @@ void dash_load(void)
 		recording = !is_grid_view(v);
 		nrecs = 0;
 		build_view(dimpage, v);
+		ui_colors = previous;
 		if (recording) {
 			if (!conv)
 				conv = cJSON_Duplicate(doc, true);

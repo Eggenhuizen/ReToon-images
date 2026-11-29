@@ -1383,6 +1383,7 @@ static JSValue card_arg(struct app *a, cJSON *cfg)
 
 static void draw_card(struct card *c)
 {
+	const uint32_t *previous = ui_colors;
 	struct app *a = c->a;
 	lv_obj_t *area;
 	bool ok = false;
@@ -1391,6 +1392,7 @@ static void draw_card(struct card *c)
 	if (c->drawing)
 		return;
 	c->drawing = true;
+	ui_colors = ui_palette_for(c->root);
 	lv_obj_update_layout(c->root);
 	c->h = lv_obj_get_height(c->root);
 	frame_reset(c->root, C_CARD, S(14));
@@ -1405,6 +1407,7 @@ static void draw_card(struct card *c)
 	}
 	if (!ok)
 		show_error(fresh(c->area), a);
+	ui_colors = previous;
 	c->drawing = false;
 }
 

@@ -54,7 +54,8 @@ enum ui_color {
 	UI_COLOR_BAD,
 	UI_COLOR_COUNT
 };
-extern uint32_t ui_colors[UI_COLOR_COUNT];
+extern const uint32_t *ui_colors;
+const uint32_t *ui_palette_for(lv_obj_t *obj);
 
 #define C_BG (ui_colors[UI_COLOR_BG])
 #define C_SIDEBAR (ui_colors[UI_COLOR_SIDEBAR])

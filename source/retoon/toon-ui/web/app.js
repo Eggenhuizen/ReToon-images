@@ -317,7 +317,12 @@ function render() {
   }
   if (curDim) {
     $('#cards-title').textContent = T`Cards on "${T('Home page (dimmed)')}"`;
+    const palette = el('select', { onchange: ev => { v.palette = ev.target.value; dirty(); } },
+      el('option', { value: 'active', textContent: 'Active palette' }),
+      el('option', { value: 'night', textContent: 'Night palette' }));
+    palette.value = v.palette === 'night' ? 'night' : 'active';
     props.replaceChildren(
+      el('label', {}, 'Dimmed page palette ', palette),
       el('p', { className: 'hint', textContent: 'Shown while the screen is dimmed (Screen, Brightness). A touch wakes the screen and shows the home page, without pressing anything.' }));
   } else
   props.replaceChildren(
