@@ -1272,6 +1272,23 @@ static lv_obj_t *screen_win, *screen_area;
 static lv_obj_t *screen_title, *screen_close_button, *screen_close_label;
 static struct app *screen_app;
 
+static bool immersive_cover(const struct app *a)
+{
+	const cJSON *mode = cJSON_GetObjectItemCaseSensitive(a->manifest, "screenPresentation");
+
+	return cJSON_IsString(mode) && !strcmp(mode->valuestring, "immersive-cover");
+}
+
+static bool immersive_camera_parent(lv_obj_t *parent)
+{
+	if (!screen_app || !immersive_cover(screen_app))
+		return false;
+	for (lv_obj_t *o = parent; o; o = lv_obj_get_parent(o))
+		if (o == screen_area)
+			return true;
+	return false;
+}
+
 /* the card (or app screen) whose own el o is: the box that fresh() made
    in its area. NULL for anything an app drew. */
 static lv_obj_t *frame_of(lv_obj_t *o)
@@ -1472,7 +1489,7 @@ static void screen_open(struct app *a, cJSON *cfg)
 	lv_obj_add_flag(screen_win, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_remove_flag(screen_win, LV_OBJ_FLAG_SCROLLABLE);
 
-	if (a->immersive_screen) {
+	if (a->immersive_screen || immersive_cover(a)) {
 		lv_obj_add_event_cb(screen_win, screen_close, LV_EVENT_CLICKED, NULL);
 		screen_area = plain_box(screen_win);
 		lv_obj_set_size(screen_area, SCREEN_W, SCREEN_H);
@@ -2637,6 +2654,7 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	JSValueConst opts = argc > 0 ? argv[0] : JS_UNDEFINED;
 	char *url = opt_str(ctx, opts, "url"), *camera = opt_str(ctx, opts, "camera"), *user, *password, *auth;
 	bool stream = opt_bool(ctx, opts, "stream");
+	bool fill_screen = camera && immersive_camera_parent(parent);
 	struct pic *p;
 	struct pic_use *u;
 	double every = 0, fps = 5;
@@ -2672,6 +2690,8 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	lv_image_set_inner_align(o, LV_IMAGE_ALIGN_CENTER);
 	lv_obj_set_style_clip_corner(o, true, 0);
 	apply_opts(ctx, o, opts);
+	if (fill_screen)
+		lv_obj_set_size(o, SCREEN_W, SCREEN_H);
 	w = lv_obj_get_style_width(o, 0);
 	h = lv_obj_get_style_height(o, 0);
 	opt_num(ctx, opts, "every", &every);
@@ -2727,7 +2747,7 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	p->fps = fps < 1 ? 1 : fps > 10 ? 10 : (int)fps;
 	u = calloc(1, sizeof(*u));
 	u->o = o;
-	u->cover = opt_bool(ctx, opts, "cover");
+	u->cover = fill_screen || opt_bool(ctx, opts, "cover");
 	u->p = p;
 	u->next = p->uses;
 	p->uses = u;
