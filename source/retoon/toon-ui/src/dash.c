@@ -1211,8 +1211,7 @@ static lv_obj_t *add_slider(struct card *c, lv_obj_t *parent, int w)
 	lv_obj_set_style_radius(s, S(10), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_color(s, lv_color_hex(C_CARD_HI), 0);
 	lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
-	lv_obj_set_style_bg_color(s, lv_color_hex(!strcmp(c->feature, "light-brightness") ?
-						  0xffc107 : C_ACCENT), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(s, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_opa(s, LV_OPA_TRANSP, LV_PART_KNOB);
 	lv_obj_set_style_pad_all(s, 0, LV_PART_KNOB);
 	lv_obj_set_ext_click_area(s, S(10));
