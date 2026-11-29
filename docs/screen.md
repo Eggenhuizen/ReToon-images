@@ -17,6 +17,14 @@ was unusably slow. The native screen idles at a few percent.
   count as a swipe, and a swipe does not press the card it started on. (The
   WiFi picture above is from before the bar moved from the left side to the
   bottom.)
+  Under Screen, Other, "Show only icons in the navigation bar" leaves out
+  the page names under the buttons.
+- **Theme** (web interface, Screen, Theme): Night is the dark look ReToon
+  always had, Day a light one. Automatic switches between them with the sun
+  in Home Assistant (`sun.sun`), and with two times of your own (day from,
+  night from) when Home Assistant is not connected. For each of the two you
+  can choose the background, card, text and accent colour. Colours chosen
+  for a single card stay as they are.
 - **Dimmed:** when the screen dims, the home page can show a page of its
   own, full screen without the bar (a big clock, for example). The touch that
   wakes the screen only shows the normal home page; it presses nothing.
