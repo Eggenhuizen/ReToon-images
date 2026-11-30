@@ -203,12 +203,23 @@ function keepDimHome() {
 const newDimmed = () => ({ type: 'retoon-grid',
   cards: [{ type: 'custom:toon-clock', position: { x: 0, y: 0, w: 12, h: 8 } }] });
 
+/* a page without the navigation bar: the whole screen, a row more */
+function hideBarBox(v) {
+  const cb = el('input', { type: 'checkbox', checked: !!v.hide_bar });
+  cb.onchange = () => {
+    if (cb.checked) v.hide_bar = true; else delete v.hide_bar;
+    dirty(); render();
+  };
+  return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Without the navigation bar (the whole screen)' })),
+    el('p', { className: 'hint', textContent: 'The page gets the space of the bar: a row more. Away from it by swiping, with a tile that opens a page, or by itself after a while (Screen, Other).' }));
+}
+
 /* ---- pages as a grid --------------------------------------------------------
    A page is a grid of 12 columns over its width; a row is a tile high (on
    the screen 7 rows above the bar, 8 on the dimmed page). Each card has its
    place: position { x, y, w, h } in cells. */
 const GRID_COLS = 12;
-const pageRows = () => curDim ? 8 : 7;
+const pageRows = () => curDim || (dash.views[cur] && dash.views[cur].hide_bar) ? 8 : 7;
 const posOf = c => c.position;
 function overlaps(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -412,7 +423,7 @@ function render() {
       };
       return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Not in the navigation bar, only opened from a card' })),
         el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' }));
-    })()]));
+    })()]), hideBarBox(v));
 
   const cards = cardsOf(v);
   const rows = Math.max(pageRows(), ...cards.map(c => c.position.y + c.position.h)) + 1;
@@ -889,8 +900,10 @@ function editCard(cards, index, at) {
         if (Array.isArray(cs) && cs.length) {
           const own = c.settings && typeof c.settings === 'object' ? c.settings : {};
           cardInputs = {};
+          const app = apps.find(a => a.dir === c.app), appSet = (app.manifest.settings || []);
           kids.push(el('p', { className: 'hint', textContent: 'For this card only (the other settings are under Apps):' }),
-            ...cs.map(s => settingRow(s, s.key in own ? own[s.key] : s.default, cardInputs)));
+            settingsForm(cs, s => s.key in own ? own[s.key] : s.default, cardInputs, k => k in (app.values || {}) ?
+              app.values[k] : (appSet.find(s => s && s.key === k) || {}).default));
         }
       }
       if (c.type === 'tile') {
@@ -1679,6 +1692,13 @@ async function loadThState() {
     ot ? (esp ? 'OpenTherm over WiFi (ESPHome)' : 'OpenTherm') : 'On/off contact' }));
   if (s.message && !ext) conn.append(row(esp ? 'ESP' : 'Module', T(s.message)));
   $('#th-ot').disabled = $('#th-onoff').disabled = s.link !== 'ok' || look;
+  /* the connection in use gets a tick and is greyed out; the other one is the button to press */
+  const otBtn = $('#th-ot'), ooBtn = $('#th-onoff'), known = s.link === 'ok' && !look;
+  otBtn.textContent = known && ot ? '✓ OpenTherm in use' : 'Use OpenTherm';
+  ooBtn.textContent = known && !ot ? '✓ On/off contact in use' : 'Use the on/off contact';
+  otBtn.className = known && ot ? 'ghost' : 'primary';
+  ooBtn.className = known && !ot ? 'ghost' : known ? 'primary' : 'ghost';
+  if (known) (ot ? otBtn : ooBtn).disabled = true;
   $('#th-ot').hidden = $('#th-onoff').hidden = esp;
   const es = $('#esp-state');
   es.hidden = !esp;
@@ -1939,7 +1959,7 @@ $('#f-topics').onsubmit = async ev => {
 };
 
 /* brightness, screen off and the pages are one settings file: each Save sends all */
-const themeDefaults = {"theme_mode":"night","theme_day_from":"07:00","theme_night_from":"20:00","theme_day_bg":"#f1f4f8","theme_day_card":"#ffffff","theme_day_text":"#172335","theme_day_accent":"#145f9e","theme_night_bg":"#000000","theme_night_card":"#1c222d","theme_night_text":"#e9edf3","theme_night_accent":"#4da3ff"};
+const themeDefaults = {"theme_mode":"night","theme_day_from":"07:00","theme_night_from":"20:00","theme_day_bg":"#f1f4f8","theme_day_card":"#ffffff","theme_day_text":"#172335","theme_day_accent":"#145f9e","theme_night_bg":"#000000","theme_night_card":"#1c222d","theme_night_text":"#e9edf3","theme_night_accent":"#4da3ff","theme_day_bar":"#dce5ef","theme_night_bar":"#151a23"};
 const saveUi = async ev => {
   ev.preventDefault();
   const f = $('#f-ui'), h = $('#f-home'), o = $('#f-off');
@@ -2148,6 +2168,39 @@ function settingRow(s, v, inputs) {
   return el('label', { textContent: s.label || s.key }, inp);
 }
 
+/* an app's settings as form rows (level 14 in the manifest, older apps as
+   before): a {"type": "section"} entry starts a folding group, "showIf":
+   {"<key>": value or [values]} hides a setting or a section while another
+   setting has none of those values. valueOf(s): a setting's value now;
+   other(key): one that is not in this list (on a card: the app's own).
+   Watch the returned box for changes: update() hides and shows again. */
+function settingsForm(list, valueOf, inputs, other = () => undefined) {
+  const box = el('div', { className: 'app-settings' }), conds = [];
+  let group = null;
+  for (const s of Array.isArray(list) ? list : []) {
+    if (!s || typeof s !== 'object') continue;
+    if (s.type === 'section') {
+      group = el('details', { className: 'app-sec', open: !s.collapsed }, el('summary', { textContent: s.label || '' }));
+      box.append(group);
+      if (s.showIf) conds.push([group, s.showIf]);
+      continue;
+    }
+    if (!s.key) continue;
+    const row = settingRow(s, valueOf(s), inputs);
+    (group || box).append(row);
+    if (s.showIf) conds.push([row, s.showIf]);
+  }
+  const val = k => k in inputs ? inputs[k]() : other(k);
+  const update = () => {
+    for (const [node, cond] of conds)
+      node.hidden = !(cond && typeof cond === 'object' && Object.entries(cond).every(([k, want]) =>
+        (Array.isArray(want) ? want : [want]).some(w => String(w) === String(val(k)))));
+  };
+  for (const ev of ['input', 'change', 'click']) box.addEventListener(ev, () => setTimeout(update));
+  update();
+  return box;
+}
+
 /* the installed apps, each with a form made from the settings its manifest
    lists, and below them what the catalogue has that is not installed */
 async function drawApps() {
@@ -2160,7 +2213,8 @@ async function drawApps() {
     box.replaceChildren(el('p', { className: 'hint', textContent: 'No apps are installed on this ReToon.' }));
   else box.replaceChildren(...apps.map(a => {
     const m = a.manifest, inputs = {};
-    const rows = (m.settings || []).map(s => settingRow(s, s.key in a.values ? a.values[s.key] : s.default, inputs));
+    const rows = (m.settings || []).length ?
+      [settingsForm(m.settings, s => s.key in a.values ? a.values[s.key] : s.default, inputs)] : [];
     const name = m.name || a.dir, c = offered[a.dir];
     const manage = el('div', { className: 'row' });
     if (c && cmpVersion(c.version, m.version) > 0) {

@@ -52,6 +52,8 @@ static lv_obj_t *views[MAX_VIEWS], *navbtn[MAX_VIEWS];
 /* "subview": true, as in Home Assistant: not in the navigation bar, opened
    from a card (tap_action navigate), and skipped by a swipe */
 static bool subview[MAX_VIEWS];
+/* a page without the navigation bar: the whole screen, like the dimmed page */
+static bool nobar[MAX_VIEWS];
 static cJSON *doc;
 static struct card *cards;
 static int nviews, cur, columns = 2, std_columns = 2;
@@ -3028,6 +3030,22 @@ static void pages_status(cJSON *list)
 	set_status("pages", names);
 }
 
+/* the home page's own page for a dimmed screen ("dimmed" in the first
+   view), and the layer over it that takes the touch that wakes it */
+static lv_obj_t *dimpage, *shield;
+static bool shield_down;
+
+/* the bar: not over the dimmed page, and not on a page without it */
+static void bar_update(void)
+{
+	bool dimmed = dimpage && !lv_obj_has_flag(dimpage, LV_OBJ_FLAG_HIDDEN);
+
+	if (dimmed || (nviews && nobar[cur]))
+		lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+	else
+		lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
+}
+
 void dash_show(int view)
 {
 	if (!nviews)
@@ -3041,6 +3059,7 @@ void dash_show(int view)
 			lv_obj_add_flag(views[i], LV_OBJ_FLAG_HIDDEN);
 		lv_obj_set_state(navbtn[i], LV_STATE_CHECKED, i == cur);
 	}
+	bar_update();
 	char buf[8];
 
 	snprintf(buf, sizeof(buf), "%d", cur);
@@ -3053,10 +3072,6 @@ void dash_show(int view)
 
 static lv_obj_t *slide_old;	/* the page that is sliding out */
 
-/* the home page's own page for a dimmed screen ("dimmed" in the first
-   view), and the layer over it that takes the touch that wakes it */
-static lv_obj_t *dimpage, *shield;
-static bool shield_down;
 
 static void slide_x(void *o, int32_t x)
 {
@@ -3138,7 +3153,7 @@ bool dash_dim(bool on)
 	if (!on) {
 		if (dimpage)
 			lv_obj_add_flag(dimpage, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
+		bar_update();
 		if (shield && !shield_down) {
 			lv_obj_delete(shield);
 			shield = NULL;
@@ -3318,10 +3333,12 @@ static void theme_read(void)
 		{ "theme_day_card", 1, UI_COLOR_CARD },
 		{ "theme_day_text", 1, UI_COLOR_TEXT },
 		{ "theme_day_accent", 1, UI_COLOR_ACCENT },
+		{ "theme_day_bar", 1, UI_COLOR_SIDEBAR },
 		{ "theme_night_bg", 0, UI_COLOR_BG },
 		{ "theme_night_card", 0, UI_COLOR_CARD },
 		{ "theme_night_text", 0, UI_COLOR_TEXT },
 		{ "theme_night_accent", 0, UI_COLOR_ACCENT },
+		{ "theme_night_bar", 0, UI_COLOR_SIDEBAR },
 	};
 	char value[32];
 
@@ -3413,6 +3430,9 @@ void dash_load(void)
 		shield_down = false;
 	}
 	lv_obj_clean(content);
+	for (int i = 0; i < nviews; i++)
+		if (nobar[i])
+			lv_obj_delete(views[i]);	/* on the screen, not the content */
 	lv_obj_clean(nav);
 	cJSON_Delete(doc);
 	nviews = 0;
@@ -3488,11 +3508,20 @@ void dash_load(void)
 		if (subview[nviews])
 			lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
 
-		page = new_page(content, SCREEN_H - BAR_H);
+		nobar[nviews] = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "hide_bar"));
+		if (nobar[nviews]) {
+			/* the whole screen, over the bar: 8 rows, as the dimmed page */
+			page = new_page(lv_obj_get_parent(content), SCREEN_H);
+			lv_obj_set_style_pad_ver(page, LV_MAX(0, (SCREEN_H - ROW_H(DIM_ROWS)) / 2), 0);
+			page_rows = DIM_ROWS;
+		} else {
+			page = new_page(content, SCREEN_H - BAR_H);
+		}
 		views[nviews++] = page;
 		recording = !is_grid_view(v);
 		nrecs = 0;
 		build_view(page, v);
+		page_rows = FIT_ROWS;
 		if (recording) {
 			if (!conv)
 				conv = cJSON_Duplicate(doc, true);

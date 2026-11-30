@@ -70,6 +70,28 @@ static lv_font_t *font(const char *file, int size, int cache)
 	return lv_tiny_ttf_create_data_ex(data, len, size, LV_FONT_KERNING_NONE, cache);
 }
 
+/* the icon font: the file once (1.3 MB), shared by every size */
+static void *mdi_data;
+static size_t mdi_len;
+
+static lv_font_t *icon_size(int size, int cache)
+{
+	if (!mdi_data)
+		mdi_data = load_file("materialdesignicons-webfont.ttf", &mdi_len);
+	return lv_tiny_ttf_create_data_ex(mdi_data, mdi_len, size, LV_FONT_KERNING_NONE, cache);
+}
+
+/* the large icons for apps (96 and 144, on a Toon 2's scale): made when an
+   app first asks for them, with room for a few glyphs only */
+lv_font_t *icon_font(int px)
+{
+	static lv_font_t *i96, *i144;
+
+	if (px >= 144)
+		return i144 ? i144 : (i144 = icon_size(S(144), 4));
+	return i96 ? i96 : (i96 = icon_size(S(96), 6));
+}
+
 /*
  * The clock's digits at a size of their own (a clock card made taller). A
  * few sizes are kept: a page that is built again reuses them. When all
@@ -760,10 +782,10 @@ int main(int argc, char **argv)
 	/* the initrd carries only the two fonts its screens need */
 	f_mid = font(rescue ? "Inter-SemiBold.ttf" : "Inter-Medium.ttf", S(34), 48);
 	f_big = rescue ? f_mid : font("InterDisplay-Light.ttf", S(78), 24);
-	i_tiny = font("materialdesignicons-webfont.ttf", S(18), 8);	/* badges */
-	i_small = font("materialdesignicons-webfont.ttf", S(26), 128);
-	i_mid = font("materialdesignicons-webfont.ttf", S(32), 48);
-	i_big = font("materialdesignicons-webfont.ttf", S(48), 16);
+	i_tiny = icon_size(S(18), 8);	/* badges */
+	i_small = icon_size(S(26), 128);
+	i_mid = icon_size(S(32), 48);
+	i_big = icon_size(S(48), 16);
 	load_icons();
 	/* LVGL's own symbols (keyboard keys, check marks) come from its built-in font */
 	f_small->fallback = &lv_font_montserrat_14;

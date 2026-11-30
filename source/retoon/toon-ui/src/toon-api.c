@@ -533,6 +533,8 @@ static void settings(void)
 	js("theme_night_card", v(ui, "theme_night_card"), 0);
 	js("theme_night_text", v(ui, "theme_night_text"), 0);
 	js("theme_night_accent", v(ui, "theme_night_accent"), 0);
+	js("theme_day_bar", v(ui, "theme_day_bar"), 0);
+	js("theme_night_bar", v(ui, "theme_night_bar"), 0);
 	/* not set: on, except on a Toon 1 (too slow to slide smoothly) */
 	if (*v(ui, "page_anim")) {
 		js("page_anim", v(ui, "page_anim"), 0);

@@ -112,6 +112,13 @@
  * the theme switches, the cards are made again, so an app draws again.
  * el.image({cover: true}) fills its area (w x h) and cuts off what sticks
  * out, instead of fitting the whole picture inside it.
+ * Level 14: el.icon(name, {size: px}) takes a number too: 96 and 144 give
+ * large icons (made on first use), smaller numbers the nearest of the
+ * three named sizes. In the manifest's settings and cardSettings (read by
+ * the web editor only): {"type": "section", "label": ..., "collapsed":
+ * true} starts a group of settings under a heading that folds, and
+ * "showIf": {"<key>": value or [values]} shows a setting (or a section)
+ * only while those settings have one of those values.
  */
 #include <ctype.h>
 #include <curl/curl.h>
@@ -129,7 +136,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	13
+#define APPS_API	14
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -487,6 +494,8 @@ static JSValue js_icon(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 	lv_obj_t *p = el_obj(ctx, this), *l;
 	JSValueConst opts = argc > 1 ? argv[1] : JS_UNDEFINED;
 	const char *s, *sz = NULL;
+	const lv_font_t *f = i_small;
+	double px = 0;
 	JSValue v;
 
 	if (!p)
@@ -495,9 +504,20 @@ static JSValue js_icon(JSContext *ctx, JSValueConst this, int argc, JSValueConst
 	v = JS_IsObject(opts) ? JS_GetPropertyStr(ctx, opts, "size") : JS_UNDEFINED;
 	if (JS_IsString(v))
 		sz = JS_ToCString(ctx, v);
+	else if (JS_IsNumber(v))
+		JS_ToFloat64(ctx, &px, v);	/* level 14: a size in pixels */
 	JS_FreeValue(ctx, v);
-	lv_obj_set_style_text_font(l, sz && !strcmp(sz, "big") ? i_big :
-				   sz && !strcmp(sz, "mid") ? i_mid : i_small, 0);
+	if (sz)
+		f = !strcmp(sz, "big") ? i_big : !strcmp(sz, "mid") ? i_mid : i_small;
+	else if (px >= 120)
+		f = icon_font(144);
+	else if (px >= 72)
+		f = icon_font(96);
+	else if (px >= 40)
+		f = i_big;
+	else if (px >= 29)
+		f = i_mid;
+	lv_obj_set_style_text_font(l, f, 0);
 	JS_FreeCString(ctx, sz);
 	s = argc > 0 ? JS_ToCString(ctx, argv[0]) : NULL;
 	lv_label_set_text(l, mdi(s ? s : "", mdi("mdi:help-circle-outline", "?")));
