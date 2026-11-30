@@ -30,6 +30,11 @@
  * survive a restart: they are kept in /run/toon/sensord.state, the init
  * script copies that to the data partition when it stops, and the next start
  * lets them cool off for the time the Toon was off (none saved = cold).
+ * A clean stop (the init script marks it "clean") is nearly always a reboot,
+ * during which the Toon stays powered and does not cool: its first
+ * REBOOT_S seconds do not count (a reboot takes about 60). A power cut writes
+ * nothing, so all of its time counts, as does the time after a clean stop
+ * beyond REBOOT_S (switched off cleanly, then unplugged).
  * The sensor value itself is smoothed with tau = 180 s.
  *
  * The parameter set follows the Toon's own part number (pn= in
@@ -61,6 +66,7 @@
 #define STATE_SAVED	"/mnt/data/toon-os/sensord.state"
 #define TAU_BOARD	860.0
 #define TAU_SENSOR	180.0
+#define REBOOT_S	120	/* of a gap after a clean stop: still powered */
 #define TH_CONF		"/mnt/data/toon-os/config/thermostat.json"
 #define OFFSET_MAX	5.0
 
@@ -377,6 +383,7 @@ static void heat_load(struct heat *h, const struct tcorr *c)
 {
 	FILE *f = fopen(STATE_SAVED, "r");
 	long saved = 0, off;
+	int clean = 0;
 	char line[64];
 
 	memset(h, 0, sizeof(*h));	/* nothing saved: start cold */
@@ -387,6 +394,7 @@ static void heat_load(struct heat *h, const struct tcorr *c)
 		sscanf(line, "board=%lf", &h->board);
 		sscanf(line, "on=%lf", &h->on);
 		sscanf(line, "bright=%lf", &h->bright);
+		sscanf(line, "clean=%d", &clean);
 	}
 	fclose(f);
 	off = time(NULL) - saved;
@@ -394,6 +402,8 @@ static void heat_load(struct heat *h, const struct tcorr *c)
 		memset(h, 0, sizeof(*h));
 		return;
 	}
+	if (clean)	/* a reboot: powered all along */
+		off = off > REBOOT_S ? off - REBOOT_S : 0;
 	/* switched off: everything cools down towards 0 */
 	h->board *= exp(-off / TAU_BOARD);
 	h->on *= exp(-off / c->tau_on);

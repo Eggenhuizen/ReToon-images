@@ -2,7 +2,8 @@
 # Room climate (temperature, humidity, light) daemon.
 PIDFILE=/var/run/toon-sensord.pid
 # Toon 1: how warm the Toon is, kept across a restart (see toon-sensord.c).
-# Written to the flash only here, once per stop.
+# Written to the flash only here, once per stop, marked "clean": a stop
+# like this is a reboot, during which the Toon does not cool down.
 STATE=/run/toon/sensord.state
 SAVED=/mnt/data/toon-os/sensord.state
 
@@ -16,7 +17,7 @@ case "$1" in
 		ro=0
 		grep -q ' /mnt/data [^ ]* ro[,  ]' /proc/mounts && ro=1
 		[ $ro = 0 ] || mount -o remount,rw /mnt/data 2>/dev/null
-		cp $STATE $SAVED.new && mv $SAVED.new $SAVED
+		{ cat $STATE && echo clean=1; } > $SAVED.new && mv $SAVED.new $SAVED
 		sync
 		# not while toon-update is writing its download there
 		[ $ro = 0 ] || [ -d /run/toon/update.lock ] || mount -o remount,ro /mnt/data 2>/dev/null
