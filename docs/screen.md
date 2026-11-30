@@ -26,12 +26,19 @@ was unusably slow. The native screen idles at a few percent.
   opens a page with the details, for example. Back with a button in the
   bar, or by itself to the home page when the screen is not touched (Screen,
   Other).
+- **Pages without the bar:** "Without the navigation bar (the whole screen)"
+  in the page editor gives a page the whole screen, 8 rows instead of 7:
+  for a camera, a big clock or a photo. Away from it by swiping, with a tile
+  that opens a page, or by itself to the home page when the screen is not
+  touched. Together with "Not in the navigation bar" it is a full-screen
+  page that only a card opens.
 - **Theme** (web interface, Screen, Theme): Night is the dark look ReToon
   always had, Day a light one. Automatic switches between them with the sun
   in Home Assistant (`sun.sun`), and with two times of your own (day from,
   night from) when Home Assistant is not connected. For each of the two you
-  can choose the background, card, text and accent colour. Colours chosen
-  for a single card stay as they are.
+  can choose the background, card, text, accent and navigation bar colour
+  (the bar the same colour as the background makes it blend in). Colours
+  chosen for a single card stay as they are.
 - **Dimmed:** when the screen dims, the home page can show a page of its
   own, full screen without the bar (a big clock, for example). The touch that
   wakes the screen only shows the normal home page; it presses nothing.
@@ -171,6 +178,9 @@ a tile with `"tap_action": { "action": "navigate", "navigation_path":
 Assistant, only the last part of `navigation_path` counts
 (`/lovelace/details` works too), and a number there opens the page with
 that number, counted from 0. The home page is never a subview.
+
+A page with `"hide_bar": true` has the whole screen, 8 rows like the dimmed
+page, without the bar.
 
 Without that file the pages from `/usr/share/toon/default-dashboard.json` are
 shown. The file is watched: saving it rebuilds the screen.
