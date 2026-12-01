@@ -104,7 +104,7 @@ struct entity {
 	cJSON *attr;		/* object, never NULL */
 	bool dirty, wanted;
 	unsigned gen;		/* raised when the state or an attribute changed */
-	struct entity *next;
+	struct entity *next, *hash_next;
 };
 struct entity *ent_get(const char *id);
 void ent_set(struct entity *e, const char *state);

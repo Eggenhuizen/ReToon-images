@@ -98,18 +98,28 @@ ha_reply() {	# first character of a good answer
 	fi
 }
 
+# Stage in the destination directory: failures leave the previous file intact.
+atomic_save() {
+	staged=$(mktemp "$2.new.XXXXXX") || return 1
+	if cp "$1" "$staged" && chmod 600 "$staged" && mv -f "$staged" "$2"; then return 0; fi
+	rm -f "$staged"
+	return 1
+}
+
 # Replace a key=value file with the allowed keys from the request body.
 save_conf() {	# file, allowed keys...
 	file=$1; shift
 	tmp=/tmp/toon-conf.$$
-	body | tr -d '\r' > $tmp.in
+	body | tr -d '\r' > $tmp.in || fail "Cannot read the settings" "500 Internal Server Error"
 	: > $tmp
 	for key in "$@"; do
 		line=$(grep -m 1 "^$key=" $tmp.in) && echo "$line" >> $tmp
 	done
 	rm -f $tmp.in
 	rw || fail "Cannot write the settings" "500 Internal Server Error"
-	cp $tmp "$file" && chmod 600 "$file"
+	if ! atomic_save "$tmp" "$file"; then
+		rm -f $tmp; ro; fail "Cannot write the settings" "500 Internal Server Error"
+	fi
 	rm -f $tmp
 	ro
 }
@@ -179,10 +189,12 @@ case "$REQUEST_METHOD $PATH_INFO" in
 	case "$id" in ""|*[!a-z0-9_-]*) fail "Not an app name" ;; esac
 	[ -f /mnt/data/toon-os/apps/$id/manifest.json ] || fail "No such app" "404 Not Found"
 	tmp=/tmp/toon-app.$$
-	body > $tmp
-	head -c 1 $tmp | grep -q '{' || { rm -f $tmp; fail "Not a settings object"; }
+	body > $tmp || { rm -f $tmp; fail "Cannot read settings" "500 Internal Server Error"; }
+	/usr/share/toon/web/cgi-bin/api --check-json object "$tmp" || { rm -f $tmp; fail "Not a settings object"; }
 	rw && mkdir -p $DIR/apps || fail "Cannot write the settings" "500 Internal Server Error"
-	cp $tmp $DIR/apps/$id.json.new && chmod 600 $DIR/apps/$id.json.new && mv $DIR/apps/$id.json.new $DIR/apps/$id.json
+	if ! atomic_save "$tmp" "$DIR/apps/$id.json"; then
+		rm -f $tmp; ro; fail "Cannot write settings" "500 Internal Server Error"
+	fi
 	rm -f $tmp
 	ro
 	ok
@@ -193,11 +205,12 @@ case "$REQUEST_METHOD $PATH_INFO" in
 	;;
 "POST /dashboard")
 	tmp=/tmp/toon-dash.$$
-	body > $tmp
-	# a dashboard is a JSON object with views; anything else is a mistake
-	head -c 1 $tmp | grep -q '{' && grep -q '"views"' $tmp || { rm -f $tmp; fail "Not a dashboard"; }
+	body > $tmp || { rm -f $tmp; fail "Cannot read the dashboard" "500 Internal Server Error"; }
+	/usr/share/toon/web/cgi-bin/api --check-json dashboard "$tmp" || { rm -f $tmp; fail "Not a dashboard"; }
 	rw || fail "Cannot write the dashboard" "500 Internal Server Error"
-	cp $tmp $DIR/dashboard.json.new && mv $DIR/dashboard.json.new $DIR/dashboard.json
+	if ! atomic_save "$tmp" "$DIR/dashboard.json"; then
+		rm -f $tmp; ro; fail "Cannot write the dashboard" "500 Internal Server Error"
+	fi
 	rm -f $tmp
 	ro
 	ok

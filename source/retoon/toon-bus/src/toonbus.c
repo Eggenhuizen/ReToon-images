@@ -28,6 +28,10 @@
 
 #define HOST	"127.0.0.1"
 #define PORT	1883
+#define COMMAND_MAX_BYTES (64u << 10)
+#define COMMAND_QUEUE_BYTES (1u << 20)
+#define COMMAND_QUEUE_ITEMS 256u
+#define COMMAND_BATCH 16u
 #define MAX_JSON 16384	/* one state as JSON */
 
 struct put {
@@ -47,6 +51,7 @@ struct on {
 };
 struct item {
 	char *topic, *payload;
+	size_t bytes;
 	struct item *next;
 };
 
@@ -56,6 +61,7 @@ static struct put *puts_;
 static struct watch *watches;
 static struct on *ons;
 static struct item *q_head, *q_tail;
+static size_t q_bytes, q_count, q_dropped;
 static int pipe_fd[2] = { -1, -1 }, connected;
 static pthread_t net;
 static volatile int running;
@@ -368,12 +374,22 @@ static void on_message(struct mosquitto *mm, void *ud, const struct mosquitto_me
 			continue;
 		if (msg->retain && strstr(o->topic, "/set"))
 			continue;	/* an old command kept by the broker: not again */
+		size_t bytes = sizeof(struct item) + strlen(msg->topic) + 1 + (size_t)msg->payloadlen + 1;
+
+		if (msg->payloadlen < 0 || msg->payloadlen > (int)COMMAND_MAX_BYTES ||
+		    q_count >= COMMAND_QUEUE_ITEMS || bytes > COMMAND_QUEUE_BYTES - q_bytes) {
+			q_dropped++;
+			break;
+		}
 		struct item *it = calloc(1, sizeof(*it));
 
 		if (!it)
 			break;
 		it->topic = strdup(msg->topic);
 		it->payload = strndup(pl, msg->payloadlen);
+		if (!it->topic || !it->payload) { free(it->topic); free(it->payload); free(it); break; }
+		it->bytes = bytes;
+		q_bytes += bytes; q_count++;
 		if (q_tail)
 			q_tail->next = it;
 		else
@@ -499,9 +515,8 @@ void bus_poll(void)
 {
 	char drain[64];
 
-	while (read(pipe_fd[0], drain, sizeof(drain)) > 0)
-		;
-	for (;;) {
+	(void)!read(pipe_fd[0], drain, sizeof(drain));
+	for (unsigned batch = 0; batch < COMMAND_BATCH; batch++) {
 		struct item *it;
 		struct on *o;
 		bus_fn fn = NULL;
@@ -511,6 +526,7 @@ void bus_poll(void)
 		it = q_head;
 		if (it) {
 			q_head = it->next;
+			q_count--; q_bytes -= it->bytes;
 			if (!q_head)
 				q_tail = NULL;
 			for (o = ons; o; o = o->next)
@@ -528,6 +544,16 @@ void bus_poll(void)
 		free(it->payload);
 		free(it);
 	}
+	/* Another poll round must still see queued work after a partial drain. */
+	pthread_mutex_lock(&mu);
+	if (q_head) (void)!write(pipe_fd[1], "", 1);
+	static time_t warned;
+	size_t dropped = 0;
+	if (q_dropped && time(NULL) != warned) {
+		dropped = q_dropped; q_dropped = 0; warned = time(NULL);
+	}
+	pthread_mutex_unlock(&mu);
+	if (dropped) fprintf(stderr, "toonbus: dropped %zu commands: queue full\n", dropped);
 }
 
 int bus_connected(void)

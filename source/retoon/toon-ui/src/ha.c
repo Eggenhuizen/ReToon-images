@@ -28,6 +28,14 @@ struct bind {
 	struct bind *next;
 };
 static struct entity *entities;
+#define ENTITY_BUCKETS 256u
+static struct entity *entity_index[ENTITY_BUCKETS];
+static unsigned entity_bucket(const char *id)
+{
+	uint32_t h = 2166136261u;
+	while (*id) { h ^= (unsigned char)*id++; h *= 16777619u; }
+	return h & (ENTITY_BUCKETS - 1);
+}
 static struct bind *binds;
 static char extra[16][96];	/* wanted for the thermostat, not for a card */
 static int nextra;
@@ -43,29 +51,29 @@ static void want_extras(void)
 		ent_get(app_ids[i])->wanted = true;
 }
 
-struct entity *ent_get(const char *id)
-{
-	struct entity *e;
-
-	for (e = entities; e; e = e->next)
-		if (!strcmp(e->id, id))
-			return e;
-	e = calloc(1, sizeof(*e));
-	snprintf(e->id, sizeof(e->id), "%s", id);
-	e->attr = cJSON_CreateObject();
-	e->next = entities;
-	entities = e;
-	return e;
-}
-
 struct entity *ent_find(const char *id)
 {
-	struct entity *e;
-
-	for (e = entities; e; e = e->next)
-		if (!strcmp(e->id, id))
-			return e;
+	if (!id) return NULL;
+	for (struct entity *e = entity_index[entity_bucket(id)]; e; e = e->hash_next)
+		if (!strcmp(e->id, id)) return e;
 	return NULL;
+}
+
+struct entity *ent_get(const char *id)
+{
+	struct entity *e = ent_find(id);
+	if (e) return e;
+	e = calloc(1, sizeof(*e));
+	if (!e) return NULL;
+	snprintf(e->id, sizeof(e->id), "%s", id);
+	e->attr = cJSON_CreateObject();
+	if (!e->attr) { free(e); return NULL; }
+	e->next = entities;
+	entities = e;
+	unsigned bucket = entity_bucket(e->id);
+	e->hash_next = entity_index[bucket];
+	entity_index[bucket] = e;
+	return e;
 }
 
 void ent_set(struct entity *e, const char *state)
@@ -135,21 +143,29 @@ void ent_want(const char *const *ids, int n)
 
 bool ent_want_apps(const char *const *ids, int n)
 {
-	bool more = false;
+	bool changed = false;
+	struct entity *e;
+	struct bind *b;
 
+	/* Mark the new union separately so removals also trigger a subscription. */
+	char (*next_ids)[96] = n > 0 ? calloc(n, sizeof(*next_ids)) : NULL;
+	if (n > 0 && !next_ids) return false;
 	for (int i = 0; i < n; i++) {
-		struct entity *e = ent_find(ids[i]);
-
-		if (!e || !e->wanted)
-			more = true;
+		snprintf(next_ids[i], sizeof(*next_ids), "%s", ids[i]);
+		ent_get(ids[i]);
+	}
+	for (e = entities; e; e = e->next) {
+		bool wanted = false;
+		for (b = binds; b && !wanted; b = b->next) wanted = b->e == e;
+		for (int i = 0; i < nextra && !wanted; i++) wanted = !strcmp(extra[i], e->id);
+		for (int i = 0; i < n && !wanted; i++) wanted = !strcmp(next_ids[i], e->id);
+		if (e->wanted != wanted) changed = true;
+		e->wanted = wanted;
 	}
 	free(app_ids);
+	app_ids = next_ids;
 	napp_ids = n > 0 ? n : 0;
-	app_ids = napp_ids ? calloc(napp_ids, sizeof(*app_ids)) : NULL;
-	for (int i = 0; i < napp_ids; i++)
-		snprintf(app_ids[i], sizeof(app_ids[i]), "%s", ids[i]);
-	want_extras();
-	return more;
+	return changed;
 }
 
 void ent_flush(void)
@@ -178,6 +194,10 @@ static bool tls, verify;
 static SSL_CTX *ctx;
 static SSL *ssl;
 static int port = 8123, next_id = 1;
+#define HA_MAX_MESSAGE (8u << 20)
+#define HA_MAX_RX (HA_MAX_MESSAGE + 14u)
+#define HA_READ_BUDGET (256u << 10)
+static bool fragmented;
 static unsigned char *rx, *msg;
 static size_t rx_len, rx_cap, msg_len;
 
@@ -296,7 +316,9 @@ static void drop(const char *why, int retry_s)
 		close(fd);
 	fd = -1;
 	st = H_IDLE;
-	rx_len = msg_len = 0;
+	free(rx); rx = NULL; rx_len = rx_cap = 0;
+	free(msg); msg = NULL; msg_len = 0;
+	fragmented = false;
 	t_retry = now_ms() + retry_s * 1000;
 	if (why)
 		say(why);
@@ -650,39 +672,50 @@ static int parse_frames(void)
 	for (;;) {
 		size_t h = 2, len;
 		int op;
+		bool fin;
 
 		if (rx_len < 2)
 			return 0;
+		if (rx[0] & 0x70 || rx[1] & 0x80)
+			return -1; /* no extensions were negotiated; a server never masks */
 		len = rx[1] & 0x7f;
 		if (len == 126) {
-			if (rx_len < 4)
-				return 0;
-			len = rx[2] << 8 | rx[3];
+			if (rx_len < 4) return 0;
+			len = (size_t)rx[2] << 8 | rx[3];
+			if (len < 126) return -1;
 			h = 4;
 		} else if (len == 127) {
-			if (rx_len < 10)
-				return 0;
-			len = (size_t)rx[6] << 24 | rx[7] << 16 | rx[8] << 8 | rx[9];
+			if (rx_len < 10) return 0;
+			/* Reject before converting to size_t on either 32- or 64-bit. */
+			if (rx[2] || rx[3] || rx[4] || rx[5]) return -1;
+			len = (size_t)rx[6] << 24 | (size_t)rx[7] << 16 | (size_t)rx[8] << 8 | rx[9];
+			if (len < 65536) return -1;
 			h = 10;
 		}
-		if (rx[1] & 0x80)
-			return -1;	/* a server never masks */
-		if (rx_len < h + len)
-			return 0;
+		if (len > HA_MAX_MESSAGE) return -1;
+		/* Subtract the small header instead of overflowing h + len. */
+		if (rx_len - h < len) return 0;
 		op = rx[0] & 0x0f;
-		if (op == 8)
-			return -1;
-		if (op == 9) {
-			ws_send(10, (char *)rx + h, len);
-		} else if (op <= 2) {
-			msg = realloc(msg, msg_len + len + 1);
+		fin = (rx[0] & 0x80) != 0;
+		if (op >= 8) {
+			if (!fin || len > 125 || (op != 8 && op != 9 && op != 10)) return -1;
+			if (op == 8) return -1;
+			if (op == 9 && ws_send(10, (char *)rx + h, len)) return -1;
+		} else {
+			unsigned char *next;
+			if ((op == 0 && !fragmented) || (op == 1 && fragmented) || (op != 0 && op != 1)) return -1;
+			if (len > HA_MAX_MESSAGE - msg_len) return -1;
+			next = realloc(msg, msg_len + len + 1);
+			if (!next) return -1;
+			msg = next;
 			memcpy(msg + msg_len, rx + h, len);
 			msg_len += len;
-			if (rx[0] & 0x80) {
+			msg[msg_len] = 0;
+			fragmented = !fin;
+			if (fin) {
 				on_message((char *)msg, msg_len);
 				msg_len = 0;
-				if (fd < 0)
-					return 0;
+				if (fd < 0) return 0;
 			}
 		}
 		memmove(rx, rx + h + len, rx_len - h - len);
@@ -836,12 +869,20 @@ void ha_poll(void)
 		return;
 	}
 
+	size_t received = 0;
 	for (;;) {
 		ssize_t n;
 
-		if (rx_cap - rx_len < 16384) {
-			rx_cap += 65536;
-			rx = realloc(rx, rx_cap);
+		if (rx_len == HA_MAX_RX) {
+			drop("Home Assistant message is too large", 5);
+			return;
+		}
+		if (rx_cap - rx_len < 16384 && rx_cap < HA_MAX_RX) {
+			size_t cap = LV_MIN(rx_cap + 65536, HA_MAX_RX);
+			unsigned char *next = realloc(rx, cap);
+			if (!next) { drop("Not enough memory for Home Assistant", 5); return; }
+			rx = next;
+			rx_cap = cap;
 		}
 		if (ssl) {
 			n = SSL_read(ssl, rx + rx_len, rx_cap - rx_len);
@@ -860,12 +901,15 @@ void ha_poll(void)
 			return;
 		}
 		rx_len += n;
+		received += n;
 		t_rx = now;
 		if (st == H_UPGRADE) {
 			unsigned char *end = memmem(rx, rx_len, "\r\n\r\n", 4);
 
-			if (!end)
+			if (!end) {
+				if (rx_len > 16384) { drop("Invalid Home Assistant response", 5); return; }
 				continue;
+			}
 			if (rx_len < 12 || memcmp(rx + 9, "101", 3)) {
 				drop("That address is not Home Assistant", 60);
 				return;
@@ -880,6 +924,8 @@ void ha_poll(void)
 		}
 		if (fd < 0)
 			return;
+		if (received >= HA_READ_BUDGET)
+			break;
 	}
 
 	if (st == H_READY && now - t_ping > 30000) {

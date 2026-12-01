@@ -14,6 +14,7 @@
  * read as the key=value files they used to be ("/run/toon/<name>" below).
  */
 #include <fcntl.h>
+#include <cjson/cJSON.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -579,8 +580,43 @@ static void thermostat_state(void)
 	free(boiler);
 }
 
+/* Used by api.sh before replacing a saved object. No bus or hardware access. */
+static int check_json(const char *kind, const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	long size;
+	char *text;
+	const char *end = NULL;
+	cJSON *doc;
+	int result = 1;
+	if (!f) return 2;
+	if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < 1 || size > 2000000 || fseek(f, 0, SEEK_SET)) {
+		fclose(f); return 2;
+	}
+	text = malloc((size_t)size + 1);
+	if (!text) { fclose(f); return 2; }
+	if (fread(text, 1, size, f) != (size_t)size || ferror(f)) {
+		fclose(f); free(text); return 2;
+	}
+	fclose(f); text[size] = 0;
+	doc = cJSON_ParseWithLengthOpts(text, (size_t)size + 1, &end, 1);
+	if (cJSON_IsObject(doc) && end == text + size) {
+		if (!strcmp(kind, "object")) result = 0;
+		else if (!strcmp(kind, "dashboard")) {
+			cJSON *views = cJSON_GetObjectItemCaseSensitive(doc, "views"), *v;
+			if (cJSON_IsArray(views)) {
+				result = 0;
+				cJSON_ArrayForEach(v, views) if (!cJSON_IsObject(v)) { result = 1; break; }
+			}
+		}
+	}
+	cJSON_Delete(doc); free(text); return result;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 4 && !strcmp(argv[1], "--check-json"))
+		return check_json(argv[2], argv[3]);
 	const char *method = getenv("REQUEST_METHOD"), *path = getenv("PATH_INFO");
 
 	if (method && path && !strcmp(method, "GET")) {

@@ -164,6 +164,7 @@ struct app {
 	char error[200];		/* the last error */
 	time_t mt_settings;
 	uint32_t deadline;		/* of the call running now */
+	size_t buffer_bytes;
 };
 
 static struct app apps[MAX_APPS];
@@ -1612,6 +1613,7 @@ struct timer {
 	struct timer *next;
 };
 
+#define APP_MAX_TIMERS 64u
 static struct timer *timers;
 static int next_timer = 1;
 
@@ -1624,9 +1626,16 @@ static JSValue add_timer(JSContext *ctx, int argc, JSValueConst *argv, bool repe
 		return JS_ThrowTypeError(ctx, "a function is needed");
 	if (argc > 1)
 		JS_ToInt32(ctx, &ms, argv[1]);
+	unsigned active = 0, allocated = 0;
+	for (t = timers; t; t = t->next)
+		if (t->a == app_of(ctx)) { allocated++; if (t->id) active++; }
+	/* Allow a full set to reschedule before cleanup, while bounding cancel churn. */
+	if (active >= APP_MAX_TIMERS || allocated >= 2 * APP_MAX_TIMERS)
+		return JS_ThrowRangeError(ctx, "at most %u timers per app", APP_MAX_TIMERS);
 	if (repeat && ms < 100)
 		ms = 100;
 	t = calloc(1, sizeof(*t));
+	if (!t) return JS_ThrowOutOfMemory(ctx);
 	t->a = app_of(ctx);
 	t->id = next_timer++;
 	t->due = now_ms() + (ms > 0 ? ms : 0);
@@ -1695,24 +1704,56 @@ struct request {
 	struct curl_slist *headers;
 	JSValue resolve, reject;
 	char *buf, *body, *user, *password;
-	size_t len;
+	size_t len, capacity, body_bytes;
+	bool done;
 	struct request *next;
 };
 
 static CURLM *multi;
 static struct request *requests;
+#define APP_MAX_REQUESTS 4u
+#define ALL_MAX_REQUESTS 16u
+#define APP_BUFFER_BUDGET (8u << 20)
+#define ALL_BUFFER_BUDGET (16u << 20)
+static size_t buffer_bytes;
+
+static bool request_slot(struct app *a)
+{
+	unsigned all = 0, own = 0;
+	for (struct request *r = requests; r; r = r->next) {
+		if (r->done) continue;
+		all++;
+		if (a && r->a == a) own++;
+	}
+	return all < ALL_MAX_REQUESTS && (!a || own < APP_MAX_REQUESTS);
+}
+
+static bool request_reserve(struct request *r, size_t needed)
+{
+	if (needed <= r->capacity) return true;
+	if (needed > MAX_BODY + 1u) return false;
+	size_t capacity = r->capacity ? r->capacity : 4096;
+	while (capacity < needed) capacity = LV_MIN(capacity * 2, MAX_BODY + 1u);
+	size_t extra = capacity - r->capacity;
+	if (extra > ALL_BUFFER_BUDGET - buffer_bytes ||
+	    (r->a && extra > APP_BUFFER_BUDGET - r->a->buffer_bytes)) return false;
+	char *next = realloc(r->buf, capacity);
+	if (!next) return false;
+	r->buf = next; r->capacity = capacity;
+	buffer_bytes += extra;
+	if (r->a) r->a->buffer_bytes += extra;
+	return true;
+}
+
 
 static size_t on_data(char *p, size_t sz, size_t n, void *user)
 {
 	struct request *r = user;
+	if (sz && n > SIZE_MAX / sz) return 0;
 	size_t add = sz * n;
-
-	if (r->len + add > MAX_BODY)
-		return 0;
-	r->buf = realloc(r->buf, r->len + add + 1);
-	memcpy(r->buf + r->len, p, add);
-	r->len += add;
-	r->buf[r->len] = 0;
+	if (add > MAX_BODY - r->len || !request_reserve(r, r->len + add + 1)) return 0;
+	if (add) memcpy(r->buf + r->len, p, add);
+	r->len += add; r->buf[r->len] = 0;
 	return add;
 }
 
@@ -1731,6 +1772,14 @@ static char *opt_str(JSContext *ctx, JSValueConst o, const char *key)
 	return out;
 }
 
+static void request_free(struct request *r);
+static JSValue fetch_limit(JSContext *ctx, struct request *r, JSValue promise, const char *why)
+{
+	JS_FreeValue(ctx, r->resolve); JS_FreeValue(ctx, r->reject); JS_FreeValue(ctx, promise);
+	request_free(r);
+	return JS_ThrowRangeError(ctx, "%s", why);
+}
+
 static JSValue js_fetch(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
 {
 	JSValueConst opts = argc > 1 ? argv[1] : JS_UNDEFINED;
@@ -1742,13 +1791,26 @@ static JSValue js_fetch(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 
 	if (argc < 1 || !JS_IsString(argv[0]))
 		return JS_ThrowTypeError(ctx, "fetch needs a URL");
+	if (!request_slot(app_of(ctx))) return JS_ThrowRangeError(ctx, "too many pending requests");
 	promise = JS_NewPromiseCapability(ctx, funcs);
+	if (JS_IsException(promise)) return promise;
 	r = calloc(1, sizeof(*r));
+	if (!r) {
+		JS_FreeValue(ctx, funcs[0]); JS_FreeValue(ctx, funcs[1]); JS_FreeValue(ctx, promise);
+		return JS_ThrowOutOfMemory(ctx);
+	}
 	r->a = app_of(ctx);
 	r->resolve = funcs[0];
 	r->reject = funcs[1];
 	r->h = curl_easy_init();
+	if (!r->h) {
+		JS_FreeValue(ctx, funcs[0]); JS_FreeValue(ctx, funcs[1]); JS_FreeValue(ctx, promise); free(r);
+		return JS_ThrowOutOfMemory(ctx);
+	}
 	url = JS_ToCString(ctx, argv[0]);
+	if (!url || strlen(url) > 8192) {
+		JS_FreeCString(ctx, url); return fetch_limit(ctx, r, promise, "URL too long");
+	}
 	curl_easy_setopt(r->h, CURLOPT_URL, url);
 	JS_FreeCString(ctx, url);
 	curl_easy_setopt(r->h, CURLOPT_PROTOCOLS_STR, "http,https");
@@ -1763,16 +1825,28 @@ static JSValue js_fetch(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	opt_num(ctx, opts, "timeout", &timeout);
 	curl_easy_setopt(r->h, CURLOPT_TIMEOUT_MS, (long)(LV_CLAMP(1, timeout, 120) * 1000));
 	method = opt_str(ctx, opts, "method");
+	if (method && strlen(method) > 64) {
+		free(method); return fetch_limit(ctx, r, promise, "HTTP method too long");
+	}
 	if (method)
 		curl_easy_setopt(r->h, CURLOPT_CUSTOMREQUEST, method);
 	free(method);
 	r->body = opt_str(ctx, opts, "body");
-	if (r->body)
+	if (r->body) {
+		size_t bytes = strlen(r->body) + 1;
+		if (bytes > MAX_BODY + 1u || bytes > ALL_BUFFER_BUDGET - buffer_bytes ||
+		    bytes > APP_BUFFER_BUDGET - r->a->buffer_bytes)
+			return fetch_limit(ctx, r, promise, "request body limit reached");
+		r->body_bytes = bytes;
+		buffer_bytes += bytes; r->a->buffer_bytes += bytes;
 		curl_easy_setopt(r->h, CURLOPT_POSTFIELDS, r->body);
+	}
 	/* a user and password for HTTP authentication; curl answers the
 	   server's challenge itself */
 	r->user = opt_str(ctx, opts, "user");
 	r->password = opt_str(ctx, opts, "password");
+	if ((r->user && strlen(r->user) > 4096) || (r->password && strlen(r->password) > 4096))
+		return fetch_limit(ctx, r, promise, "HTTP credentials too long");
 	if (r->user) {
 		char *auth = opt_str(ctx, opts, "auth");
 		long how = CURLAUTH_ANY;
@@ -1792,6 +1866,11 @@ static JSValue js_fetch(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 		uint32_t n;
 
 		if (!JS_GetOwnPropertyNames(ctx, &props, &n, hv, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY)) {
+			if (n > 64) {
+				for (uint32_t i = 0; i < n; i++) JS_FreeAtom(ctx, props[i].atom);
+				js_free(ctx, props); JS_FreeValue(ctx, hv);
+				return fetch_limit(ctx, r, promise, "at most 64 HTTP headers");
+			}
 			for (uint32_t i = 0; i < n; i++) {
 				const char *k = JS_AtomToCString(ctx, props[i].atom);
 				char *val = opt_str(ctx, hv, k), line[512];
@@ -1836,6 +1915,15 @@ static JSValue answer_headers(JSContext *ctx, CURL *h)
 
 static void pic_got(struct pic *p, struct request *r, CURLcode res);
 
+static void request_release_buffers(struct request *r)
+{
+	buffer_bytes -= r->capacity + r->body_bytes;
+	if (r->a) r->a->buffer_bytes -= r->capacity + r->body_bytes;
+	free(r->buf); free(r->body);
+	r->buf = r->body = NULL;
+	r->capacity = r->body_bytes = r->len = 0;
+}
+
 static void request_free(struct request *r)
 {
 	struct request **pp;
@@ -1848,8 +1936,7 @@ static void request_free(struct request *r)
 	curl_multi_remove_handle(multi, r->h);
 	curl_easy_cleanup(r->h);
 	curl_slist_free_all(r->headers);
-	free(r->buf);
-	free(r->body);
+	request_release_buffers(r);
 	free(r->user);
 	free(r->password);
 	free(r);
@@ -1857,6 +1944,7 @@ static void request_free(struct request *r)
 
 static void request_done(struct request *r, CURLcode res)
 {
+	r->done = true;
 	struct app *a = r->a;
 	JSContext *ctx;
 	JSValue v;
@@ -1920,6 +2008,7 @@ static void fetch_poll(void)
 #define STREAM_MAX	(3 << 20)	/* a stream's frame larger than this is dropped */
 
 struct pic_use {
+	struct app *a;
 	lv_obj_t *o;
 	lv_obj_t *note;			/* a popup's "no picture", shown after a failure */
 	bool cover;			/* fill the area, the rest cut off (level 13) */
@@ -1944,7 +2033,9 @@ struct pic {
 	int cur;			/* the frame shown */
 	uint32_t next_at;		/* when the next one is due */
 	uint32_t got, unused;
-	bool loading, decoding;
+	bool loading, decoding;		/* decoding: also while waiting for a decoder */
+	uint8_t *wait_data;		/* waiting for a free decoder (main thread) */
+	size_t wait_len;
 	bool brief;			/* a popup's: freed as soon as it is not shown */
 	struct pic_use *uses;
 	/* from the decoding thread (under pic_lock) */
@@ -1957,6 +2048,10 @@ struct pic {
 
 static struct pic *pics;
 static pthread_mutex_t pic_lock = PTHREAD_MUTEX_INITIALIZER;
+#define ALL_MAX_PICTURES 32u
+#define APP_MAX_PICTURE_USES 64u
+#define PICTURE_CACHE_BUDGET (16u << 20)
+static unsigned decode_jobs;
 
 struct pic_job {
 	struct pic *p;
@@ -2163,27 +2258,53 @@ static void *pic_thread(void *arg)
 		j->p->ph = j->dh;
 	}
 	j->p->decoding = false;
+	decode_jobs--;
 	pthread_mutex_unlock(&pic_lock);
 	free(j->data);
 	free(j);
 	return NULL;
 }
 
-/* decode data (taken over: freed) in a thread of its own */
+/* decoders at once: one on the Toon 1 (less memory), two on the Toon 2 */
+static unsigned decode_max(void)
+{
+	return SCREEN_W < 1024 ? 1u : 2u;
+}
+
+/* decode data (taken over: freed) in a thread of its own; with all decoders
+   busy it waits (pic_poll starts it), a newer picture replacing a waiting one */
 static void pic_decode_start(struct pic *p, uint8_t *data, size_t len)
 {
-	struct pic_job *j = calloc(1, sizeof(*j));
 	pthread_t t;
+	struct pic_job *j;
 
-	j->p = p;
-	j->data = data;
-	j->len = len;
+	pthread_mutex_lock(&pic_lock);
 	p->decoding = true;
-	if (pthread_create(&t, NULL, pic_thread, j)) {
-		p->decoding = false;
-		free(j->data);
-		free(j);
+	if (decode_jobs >= decode_max()) {
+		pthread_mutex_unlock(&pic_lock);
+		free(p->wait_data);
+		p->wait_data = data;
+		p->wait_len = len;
 		return;
+	}
+	decode_jobs++;
+	pthread_mutex_unlock(&pic_lock);
+	j = calloc(1, sizeof(*j));
+	if (!j) {
+		pthread_mutex_lock(&pic_lock);
+		p->decoding = false; decode_jobs--;
+		p->failed = true; p->got = now_ms();
+		snprintf(p->err, sizeof(p->err), "out of memory");
+		pthread_mutex_unlock(&pic_lock);
+		free(data); return;
+	}
+	j->p = p; j->data = data; j->len = len;
+	if (pthread_create(&t, NULL, pic_thread, j)) {
+		pthread_mutex_lock(&pic_lock);
+		p->decoding = false; decode_jobs--;
+		p->failed = true; p->got = now_ms();
+		pthread_mutex_unlock(&pic_lock);
+		free(data); free(j); return;
 	}
 	pthread_detach(t);
 }
@@ -2249,15 +2370,11 @@ static void stream_frame(struct pic *p, const char *data, size_t len)
 static size_t on_stream(char *ptr, size_t sz, size_t n, void *user)
 {
 	struct request *r = user;
+	if (sz && n > SIZE_MAX / sz) return 0;
 	size_t add = sz * n;
-
-	if (r->len + add > STREAM_MAX)
-		r->len = 0;		/* no frame in all that: start again */
-	r->buf = realloc(r->buf, r->len + add + 1);
-	if (!r->buf) {
-		r->len = 0;
-		return 0;
-	}
+	if (add > STREAM_MAX) return 0;
+	if (add > STREAM_MAX - r->len) r->len = 0;
+	if (!request_reserve(r, r->len + add + 1)) return 0;
 	memcpy(r->buf + r->len, ptr, add);
 	r->len += add;
 	for (;;) {
@@ -2305,10 +2422,16 @@ static size_t on_stream(char *ptr, size_t sz, size_t n, void *user)
    Assistant's own address (camera) */
 static void pic_get(struct pic *p, const char *url, const char *resolve, bool check)
 {
-	struct request *r = calloc(1, sizeof(*r));
-
+	struct request *r = request_slot(NULL) ? calloc(1, sizeof(*r)) : NULL;
+	if (!r) {
+		p->failed = true; p->loading = false; p->got = now_ms();
+		snprintf(p->err, sizeof(p->err), "too many requests or out of memory"); return;
+	}
 	r->pic = p;
 	r->h = curl_easy_init();
+	if (!r->h) {
+		free(r); p->failed = true; p->loading = false; p->got = now_ms(); return;
+	}
 	curl_easy_setopt(r->h, CURLOPT_URL, url);
 	if (resolve) {
 		r->headers = curl_slist_append(NULL, resolve);
@@ -2464,6 +2587,7 @@ static void pic_free(struct pic *p)
 	}
 	curl_slist_free_all(p->headers);
 	free(p->px);
+	free(p->wait_data);
 	gif_free(&p->anim);
 	gif_free(&p->anim_new);
 	free(p->camera);
@@ -2504,16 +2628,24 @@ static void pic_show(struct pic_use *u, lv_draw_buf_t *buf)
 /* a new picture (pixels B, G, R, A) into a draw buffer of its own */
 static void pic_set(struct pic *p, const uint8_t *px, int w, int h)
 {
-	lv_draw_buf_t *old = p->buf, *b = lv_draw_buf_create(w, h, LV_COLOR_FORMAT_ARGB8888, 0);
+	lv_draw_buf_t *old = p->buf, *b = old;
+	bool reuse = old && old->header.w == (uint32_t)w && old->header.h == (uint32_t)h &&
+		old->header.cf == LV_COLOR_FORMAT_ARGB8888;
+	if (reuse)
+		lv_image_cache_drop(old);
+	else
+		b = lv_draw_buf_create(w, h, LV_COLOR_FORMAT_ARGB8888, 0);
 
 	if (!b)
 		return;
 	for (int y = 0; y < h; y++)
 		memcpy(b->data + y * b->header.stride, px + (size_t)y * w * 4, (size_t)w * 4);
 	p->buf = b;
-	for (struct pic_use *u = p->uses; u; u = u->next)
+	for (struct pic_use *u = p->uses; u; u = u->next) {
 		pic_show(u, b);
-	if (old) {
+		lv_obj_invalidate(u->o);
+	}
+	if (old && !reuse) {
 		lv_image_cache_drop(old);
 		lv_draw_buf_destroy(old);
 	}
@@ -2540,6 +2672,29 @@ static void pic_step(struct pic *p, uint32_t now)
 		p->next_at = now + g->delay[p->cur];
 }
 
+/* Resident decoded pictures and GIF frames; workers have a separate limit. */
+static uint64_t picture_cache_bytes(void)
+{
+	uint64_t total = 0;
+	for (struct pic *p = pics; p; p = p->next) {
+		if (p->buf) total += (uint64_t)p->buf->header.stride * p->buf->header.h;
+		total += (uint64_t)p->anim.n * p->anim.w * p->anim.h * 4;
+	}
+	return total;
+}
+
+static bool picture_cache_room(const struct pic *replaced, uint64_t incoming)
+{
+	uint64_t used = picture_cache_bytes(), old = 0;
+	if (replaced) {
+		if (replaced->buf) old += (uint64_t)replaced->buf->header.stride * replaced->buf->header.h;
+		old += (uint64_t)replaced->anim.n * replaced->anim.w * replaced->anim.h * 4;
+	}
+	/* A refresh replaces these frames; do not permanently reject a full cache. */
+	return old <= used && used - old <= PICTURE_CACHE_BUDGET &&
+		incoming <= PICTURE_CACHE_BUDGET - (used - old);
+}
+
 static void pic_poll(void)
 {
 	uint32_t now = now_ms();
@@ -2550,6 +2705,22 @@ static void pic_poll(void)
 		bool decoding, shown;
 
 		next = p->next;
+		/* a picture waiting for a decoder, now that one is free */
+		if (p->wait_data) {
+			bool start;
+
+			pthread_mutex_lock(&pic_lock);
+			start = decode_jobs < decode_max();
+			if (start)
+				p->decoding = false;
+			pthread_mutex_unlock(&pic_lock);
+			if (start) {
+				uint8_t *data = p->wait_data;
+
+				p->wait_data = NULL;
+				pic_decode_start(p, data, p->wait_len);
+			}
+		}
 		pthread_mutex_lock(&pic_lock);
 		px = p->px;
 		p->px = NULL;
@@ -2570,6 +2741,13 @@ static void pic_poll(void)
 				p->failed = true;
 		}
 		pthread_mutex_unlock(&pic_lock);
+		uint64_t incoming = px ? (uint64_t)p->pw * p->ph * 4 : 0;
+		if (anim.n) incoming += (uint64_t)(anim.n + 1) * anim.w * anim.h * 4;
+		if (incoming && !picture_cache_room(p, incoming)) {
+			free(px); px = NULL; gif_free(&anim);
+			p->failed = true; p->got = now;
+			snprintf(p->err, sizeof(p->err), "picture cache limit reached");
+		}
 		if (px) {
 			gif_free(&p->anim);	/* a still picture now */
 			pic_set(p, px, p->pw, p->ph);
@@ -2678,6 +2856,13 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 		free(camera);
 		return JS_UNDEFINED;
 	}
+	unsigned own_uses = 0;
+	for (struct pic *q = pics; q; q = q->next)
+		for (struct pic_use *v = q->uses; v; v = v->next)
+			if (v->a == app_of(ctx)) own_uses++;
+	if ((url && strlen(url) > 8192) || own_uses >= APP_MAX_PICTURE_USES) {
+		free(url); free(camera); return JS_ThrowRangeError(ctx, "too many image elements");
+	}
 	if (camera) {
 		bool ok = !strncmp(camera, "camera.", 7) && strlen(camera) < 128 && !strpbrk(camera, "/?&# ");
 
@@ -2721,6 +2906,10 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	user = opt_str(ctx, opts, "user");
 	password = opt_str(ctx, opts, "password");
 	auth = opt_str(ctx, opts, "auth");
+	if ((user && strlen(user) > 4096) || (password && strlen(password) > 4096) || (auth && strlen(auth) > 64)) {
+		lv_obj_delete(box ? box : o); free(url); free(camera); free(user); free(password); free(auth);
+		return JS_ThrowRangeError(ctx, "image credentials too long");
+	}
 
 	for (p = pics; p; p = p->next)
 		if (!strcmp(p->url, url) && p->w == w && p->h == h && same(p->user, user) &&
@@ -2733,7 +2922,14 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 		free(password);
 		free(auth);
 	} else {
-		p = calloc(1, sizeof(*p));
+		unsigned count = 0;
+		for (struct pic *q = pics; q; q = q->next) count++;
+		p = count < ALL_MAX_PICTURES ? calloc(1, sizeof(*p)) : NULL;
+		if (!p) {
+			lv_obj_delete(box ? box : o);
+			free(url); free(camera); free(user); free(password); free(auth);
+			return JS_ThrowRangeError(ctx, "picture limit reached or out of memory");
+		}
 		p->url = url;
 		p->camera = camera;
 		p->stream = stream;
@@ -2748,6 +2944,12 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 			uint32_t n;
 
 			if (!JS_GetOwnPropertyNames(ctx, &props, &n, hv, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY)) {
+				if (n > 64) {
+					for (uint32_t i = 0; i < n; i++) JS_FreeAtom(ctx, props[i].atom);
+					js_free(ctx, props); JS_FreeValue(ctx, hv); pic_free(p);
+					lv_obj_delete(box ? box : o);
+					return JS_ThrowRangeError(ctx, "at most 64 image headers");
+				}
 				for (uint32_t i = 0; i < n; i++) {
 					const char *k = JS_AtomToCString(ctx, props[i].atom);
 					char *val = opt_str(ctx, hv, k), line[512];
@@ -2768,6 +2970,8 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	p->every = stream || every <= 0 ? 0 : every < 2 ? 2 : (int)every;
 	p->fps = fps < 1 ? 1 : fps > 10 ? 10 : (int)fps;
 	u = calloc(1, sizeof(*u));
+	if (!u) { lv_obj_delete(box ? box : o); return JS_ThrowOutOfMemory(ctx); }
+	u->a = app_of(ctx);
 	u->o = o;
 	u->p = p;
 	u->cover = cover;

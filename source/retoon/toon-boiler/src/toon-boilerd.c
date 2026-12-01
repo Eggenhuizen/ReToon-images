@@ -1459,11 +1459,9 @@ int main(int argc, char **argv)
 			bus_poll();
 			if (cmd_seen) {
 				cmd_seen = 0;
-				next_check = now_ms() + CHECK_S * 1000;
 				next_control = 0;
 				wait = 0;
 			}
-			continue;
 		}
 
 		if (now_ms() >= next_control) {

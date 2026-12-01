@@ -6,7 +6,7 @@ CFLAGS += -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -DLV_CONF_INCLUDE_SI
 all: toon-ui toon-ha toon-splash toon-api $(STATIC)
 
 toon-api: toon-api.c
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< -ltoonbus -lmosquitto -lpthread
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< -ltoonbus -lmosquitto -lpthread -lcjson
 
 toon-splash: toon-splash.c splash-logo.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< -lm
