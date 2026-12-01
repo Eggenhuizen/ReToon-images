@@ -17,8 +17,12 @@
  * The broker settings are those of toon-mqttd (mqtt.conf). The connection
  * lives in its own thread; what arrives is handled in the main loop.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* pthread_tryjoin_np */
+#endif
 #include <ctype.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <mosquitto.h>
@@ -47,19 +51,30 @@ struct conn {
 	char host[128], user[128], pass[256];
 	int port;
 	bool local;		/* the Toon's own broker: no broker was set */
-	volatile bool quit;
+	atomic_bool quit;
+	pthread_t thread;
+	bool joined;
+	struct conn *next;
 };
-static struct conn *cur;
+static struct conn *cur, *retired;
+
+/* An emergency limit only: on connecting, the broker sends every retained
+   message at once (all discovery configs of a large Zigbee2MQTT set-up),
+   and a retained message that is dropped does not come again. */
+#define QUEUE_MAX_BYTES (16u * 1024u * 1024u)
+#define QUEUE_MAX_ITEMS 8192u
+#define QUEUE_POLL_ITEMS 32u
 
 struct item {
 	struct conn *from;
 	int kind;				/* 0 message, 1 connected, 2 disconnected */
 	char *topic, *payload;
-	size_t len;
+	size_t len, bytes;
 	struct item *next;
 };
 static struct item *q_head, **q_tail = &q_head;
 static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
+static size_t q_bytes, q_count, q_dropped;
 
 static char prefix[64] = "homeassistant", own_base[80], own_idbase[80];
 static bool online, list_dirty;
@@ -79,19 +94,84 @@ static void push(struct conn *c, int kind, const char *topic, const void *payloa
 {
 	struct item *i = calloc(1, sizeof(*i));
 
-	i->from = c;
+	if (!i)
+		return;
 	i->kind = kind;
+	i->from = c;
+	i->bytes = sizeof(*i);
 	if (topic) {
 		i->topic = strdup(topic);
 		i->payload = malloc(len + 1);
-		memcpy(i->payload, payload, len);
+		if (!i->topic || !i->payload) {
+			free(i->topic);
+			free(i->payload);
+			free(i);
+			return;
+		}
+		if (len)
+			memcpy(i->payload, payload, len);
 		i->payload[len] = 0;
 		i->len = len;
+		i->bytes += strlen(topic) + 1 + len + 1;
 	}
 	pthread_mutex_lock(&q_lock);
+	/* Preserve message order. Under overload discard new data, not commands
+	   selectively. Connection notices must still get through to resubscribe. */
+	while (kind && q_head &&
+		   (q_count >= QUEUE_MAX_ITEMS || i->bytes > QUEUE_MAX_BYTES - q_bytes)) {
+		struct item *old = q_head;
+		q_head = old->next;
+		if (!q_head)
+			q_tail = &q_head;
+		q_count--;
+		q_bytes -= old->bytes;
+		q_dropped++;
+		free(old->topic);
+		free(old->payload);
+		free(old);
+	}
+	if (q_count >= QUEUE_MAX_ITEMS || i->bytes > QUEUE_MAX_BYTES - q_bytes) {
+		q_dropped++;
+		pthread_mutex_unlock(&q_lock);
+		free(i->topic);
+		free(i->payload);
+		free(i);
+		return;
+	}
 	*q_tail = i;
 	q_tail = &i->next;
+	q_count++;
+	q_bytes += i->bytes;
 	pthread_mutex_unlock(&q_lock);
+}
+
+/* Leave the rest queued for the next screen round instead of draining a burst. */
+static struct item *take_items(void)
+{
+	struct item *head, **tail = &head;
+	static uint32_t warned;
+	size_t dropped = 0;
+
+	pthread_mutex_lock(&q_lock);
+	head = q_head;
+	for (unsigned n = 0; *tail && n < QUEUE_POLL_ITEMS; n++) {
+		q_bytes -= (*tail)->bytes;
+		q_count--;
+		tail = &(*tail)->next;
+	}
+	q_head = *tail;
+	*tail = NULL;
+	if (!q_head)
+		q_tail = &q_head;
+	if (q_dropped && now_ms() - warned >= 1000) {
+		dropped = q_dropped;
+		q_dropped = 0;
+		warned = now_ms();
+	}
+	pthread_mutex_unlock(&q_lock);
+	if (dropped)
+		fprintf(stderr, "MQTT: dropped %zu messages: input queue full\n", dropped);
+	return head;
 }
 
 static void cb_connect(struct mosquitto *m, void *arg, int rc)
@@ -123,23 +203,60 @@ static void *run(void *arg)
 	}
 	mosquitto_disconnect(c->m);
 	mosquitto_destroy(c->m);
-	c->m = NULL;		/* the struct itself stays: queued items may still point at it */
+	/* The UI reaps this connection after the thread and its queue are done. */
 	return NULL;
+}
+
+/* A stopped thread can still have messages in the main loop's queue.
+   Called only after that round's detached batch has been consumed. */
+static void conn_reap(void)
+{
+	for (struct conn **pp = &retired; *pp;) {
+		struct conn *c = *pp;
+		bool queued = false;
+
+		if (!c->joined) {
+			if (pthread_tryjoin_np(c->thread, NULL)) {
+				pp = &c->next;
+				continue;
+			}
+			c->joined = true;
+		}
+		pthread_mutex_lock(&q_lock);
+		for (struct item *i = q_head; i; i = i->next)
+			if (i->from == c) {
+				queued = true;
+				break;
+			}
+		pthread_mutex_unlock(&q_lock);
+		if (queued) {
+			pp = &c->next;
+			continue;
+		}
+		*pp = c->next;
+		explicit_bzero(c->pass, sizeof(c->pass));
+		free(c);
+	}
 }
 
 static void conn_start(void)
 {
 	char buf[64], id[96] = "toon-ui-";
 	struct conn *c;
-	pthread_t th;
 
-	if (cur)
-		cur->quit = true;	/* its thread cleans up */
+	if (cur) {
+		cur->quit = true;
+		cur->next = retired;
+		retired = cur;
+	}
 	cur = NULL;
 	online = false;
 	for (struct mq *e = list; e; e = e->next)
 		e->subscribed = false;
 	c = calloc(1, sizeof(*c));
+	if (!c)
+		return;
+	atomic_init(&c->quit, false);
 	if (file_value(MQTT_CONF, "host", c->host, sizeof(c->host)) || !c->host[0]) {
 		/* no broker set: the Toon's own, for devices that use that one */
 		snprintf(c->host, sizeof(c->host), "127.0.0.1");
@@ -169,11 +286,13 @@ static void conn_start(void)
 	mosquitto_message_callback_set(c->m, cb_message);
 	set_status("mqtt", c->local ? "Not configured" : "Connecting");
 	cur = c;
-	if (pthread_create(&th, NULL, run, c)) {
+	if (pthread_create(&c->thread, NULL, run, c)) {
 		cur = NULL;
+		mosquitto_destroy(c->m);
+		explicit_bzero(c->pass, sizeof(c->pass));
+		free(c);
 		return;
 	}
-	pthread_detach(th);
 }
 
 /* ---- entities ------------------------------------------------------------- */
@@ -788,11 +907,7 @@ void mqtt_poll(void)
 	char buf[96];
 	bool changed = false;
 
-	pthread_mutex_lock(&q_lock);
-	i = q_head;
-	q_head = NULL;
-	q_tail = &q_head;
-	pthread_mutex_unlock(&q_lock);
+	i = take_items();
 	for (; i; i = next) {
 		next = i->next;
 		if (i->from != cur) {
@@ -827,6 +942,7 @@ void mqtt_poll(void)
 		free(i->payload);
 		free(i);
 	}
+	conn_reap();
 	if (changed)
 		ent_flush();
 

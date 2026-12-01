@@ -2071,6 +2071,18 @@ static const char *jpg_decode(struct pic_job *j)
 	return NULL;
 }
 
+/* Inspect IHDR before the decoder allocates the full RGBA image. */
+static bool png_size_ok(const uint8_t *data, size_t len)
+{
+	LodePNGState state;
+	unsigned w = 0, h = 0, error;
+
+	lodepng_state_init(&state);
+	error = lodepng_inspect(&w, &h, &state, data, len);
+	lodepng_state_cleanup(&state);
+	return !error && w && h && w <= PIC_MAX_PIXELS / h;
+}
+
 static const char *pic_decode(struct pic_job *j)
 {
 	static const uint8_t png_sig[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
@@ -2084,6 +2096,8 @@ static const char *pic_decode(struct pic_job *j)
 		unsigned w, h;
 		uint32_t stride;
 
+		if (!png_size_ok(j->data, j->len))
+			return "invalid PNG or too large";
 		if (lodepng_decode32((unsigned char **)&png, &w, &h, j->data, j->len) || !png ||
 		    (size_t)w * h > PIC_MAX_PIXELS) {
 			if (png)
@@ -2931,14 +2945,57 @@ static JSValue js_watch(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	return JS_UNDEFINED;
 }
 
+/* Copy attributes directly. Each caller still gets an independent object,
+   including nested arrays/objects; app mutations cannot change the entity. */
+static JSValue attributes_value(JSContext *ctx, const cJSON *v)
+{
+	JSValue out;
+	const cJSON *child;
+	uint32_t i = 0;
+	bool array = cJSON_IsArray(v);
+
+	if (cJSON_IsNull(v) || !v)
+		return JS_NULL;
+	if (cJSON_IsBool(v))
+		return JS_NewBool(ctx, cJSON_IsTrue(v));
+	if (cJSON_IsNumber(v))
+		return isfinite(v->valuedouble) ? JS_NewFloat64(ctx, v->valuedouble == 0 ? 0 : v->valuedouble) : JS_NULL;
+	if (cJSON_IsString(v))
+		return JS_NewString(ctx, v->valuestring ? v->valuestring : "");
+	if (!array && !cJSON_IsObject(v))
+		return JS_NULL;
+	out = array ? JS_NewArray(ctx) : JS_NewObject(ctx);
+	if (JS_IsException(out))
+		return out;
+	cJSON_ArrayForEach(child, v) {
+		JSValue value = attributes_value(ctx, child);
+		int ok;
+
+		if (JS_IsException(value)) {
+			JS_FreeValue(ctx, out);
+			return value;
+		}
+		if (array)
+			ok = JS_SetPropertyUint32(ctx, out, i++, value);
+		else
+			/* Define a data property, as JSON.parse does for "__proto__". */
+			ok = JS_DefinePropertyValueStr(ctx, out, child->string, value, JS_PROP_C_W_E);
+		if (ok < 0) {
+			JS_FreeValue(ctx, out);
+			return JS_EXCEPTION;
+		}
+	}
+	return out;
+}
+
 static JSValue js_state(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
 {
 	const char *id = argc > 0 ? JS_ToCString(ctx, argv[0]) : NULL;
 	struct entity *e = id ? ent_find(id) : NULL;
 	const char *unit, *name;
-	char *attr, *end;
+	char *end;
 	double num;
-	JSValue o;
+	JSValue o, attributes;
 
 	JS_FreeCString(ctx, id);
 	if (!e || !e->state)
@@ -2951,9 +3008,12 @@ static JSValue js_state(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 	JS_SetPropertyStr(ctx, o, "unit", unit ? JS_NewString(ctx, unit) : JS_NULL);
 	name = ent_str(e, "friendly_name");
 	JS_SetPropertyStr(ctx, o, "name", JS_NewString(ctx, name ? name : e->id));
-	attr = cJSON_PrintUnformatted(e->attr);
-	JS_SetPropertyStr(ctx, o, "attributes", attr ? JS_ParseJSON(ctx, attr, strlen(attr), "<attributes>") : JS_NewObject(ctx));
-	free(attr);
+	attributes = e->attr ? attributes_value(ctx, e->attr) : JS_NewObject(ctx);
+	if (JS_IsException(attributes)) {
+		JS_FreeValue(ctx, o);
+		return attributes;
+	}
+	JS_SetPropertyStr(ctx, o, "attributes", attributes);
 	return o;
 }
 

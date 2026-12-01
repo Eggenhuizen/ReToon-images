@@ -4,9 +4,14 @@
 # them once and keep them. Only ed25519 and ECDSA (about a second each on a
 # Toon 1): dropbear runs without -R and offers no RSA key, which takes about
 # a minute to make on a Toon 1 (see /etc/default/dropbear).
+# Root's authorized_keys (for logging in with a key) is kept there too: put
+# back at the start, saved at the stop (a restart or an update) when it
+# changed, or right away with "S49toon-hostkeys save". An empty file
+# removes the kept keys.
 KEEP=/mnt/data/toon-os/config/dropbear
 KEYS=/etc/dropbear
 TYPES="ed25519 ecdsa"
+AUTH=/root/.ssh/authorized_keys
 
 save() {
 	[ -d /mnt/data/toon-os/config ] || return
@@ -19,6 +24,10 @@ save() {
 		[ -s $KEYS/$f ] && ! cmp -s $KEYS/$f $KEEP/$f &&
 			cp $KEYS/$f $KEEP/$f.new && chmod 600 $KEEP/$f.new && mv $KEEP/$f.new $KEEP/$f
 	done
+	if [ -f $AUTH ] && ! cmp -s $AUTH $KEEP/authorized_keys; then
+		cp $AUTH $KEEP/authorized_keys.new && chmod 600 $KEEP/authorized_keys.new &&
+			mv $KEEP/authorized_keys.new $KEEP/authorized_keys
+	fi
 	sync
 	# not while toon-update is writing its download there
 	[ $ro = 0 ] || [ -d /run/toon/update.lock ] || mount -o remount,ro /mnt/data 2>/dev/null
@@ -40,10 +49,20 @@ case "$1" in
 			rm -f $KEYS/$f.pub
 		fi
 	done
+	if [ -s $KEEP/authorized_keys ]; then
+		mkdir -p /root/.ssh
+		chmod 700 /root /root/.ssh
+		cp $KEEP/authorized_keys $AUTH
+		chmod 600 $AUTH
+	fi
 	if [ -n "$made" ]; then
 		save
 		logger -t toon-hostkeys "new SSH host keys, kept on the data partition"
 	fi
+	;;
+  stop|save)
+	# only when authorized_keys changed: no write to the data partition else
+	[ -f $AUTH ] && ! cmp -s $AUTH $KEEP/authorized_keys && save
 	;;
 esac
 exit 0

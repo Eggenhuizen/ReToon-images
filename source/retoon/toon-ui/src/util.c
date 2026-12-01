@@ -73,9 +73,16 @@ void set_status(const char *key, const char *value)
 	free(out);
 }
 
+#define JOB_TIMEOUT_MS 120000u
+#define JOB_MAX_OUTPUT (1024u * 1024u)
+#define JOB_POLL_BYTES (64u * 1024u)
+#define JOB_MAX_ACTIVE 16u
+
 struct job {
 	pid_t pid;
-	int fd;
+	int fd, status;
+	uint32_t until;
+	bool exited, failed;
 	char *out;
 	size_t len;
 	job_cb cb;
@@ -89,18 +96,32 @@ int job_run(char *const argv[], job_cb cb, void *user)
 	int p[2];
 	struct job *j;
 	pid_t pid;
+	unsigned active = 0;
 
-	if (pipe(p))
+	for (j = jobs; j; j = j->next)
+		if (++active >= JOB_MAX_ACTIVE)
+			return -1;
+	j = calloc(1, sizeof(*j));
+	if (!j)
 		return -1;
+	j->out = calloc(1, 1);
+	if (!j->out || pipe(p)) {
+		free(j->out);
+		free(j);
+		return -1;
+	}
 	pid = fork();
 	if (pid < 0) {
 		close(p[0]);
 		close(p[1]);
+		free(j->out);
+		free(j);
 		return -1;
 	}
 	if (!pid) {
 		int null = open("/dev/null", O_RDWR);
 
+		setpgid(0, 0);
 		dup2(null, 0);
 		dup2(p[1], 1);
 		dup2(null, 2);
@@ -109,17 +130,28 @@ int job_run(char *const argv[], job_cb cb, void *user)
 		execv(argv[0], argv);
 		_exit(127);
 	}
+	setpgid(pid, pid);
 	close(p[1]);
 	fcntl(p[0], F_SETFL, O_NONBLOCK);
-	j = calloc(1, sizeof(*j));
+	j->until = now_ms() + JOB_TIMEOUT_MS;
 	j->pid = pid;
 	j->fd = p[0];
 	j->cb = cb;
 	j->user = user;
-	j->out = calloc(1, 1);
 	j->next = jobs;
 	jobs = j;
 	return 0;
+}
+
+static void job_abort(struct job *j)
+{
+	j->failed = true;
+	/* Include a helper's descendants, which may have inherited stdout. */
+	if (kill(-j->pid, SIGKILL) && !j->exited)
+		kill(j->pid, SIGKILL);
+	if (j->fd >= 0)
+		close(j->fd);
+	j->fd = -1;
 }
 
 void jobs_poll(void)
@@ -128,27 +160,55 @@ void jobs_poll(void)
 	char buf[4096];
 
 	while ((j = *pp)) {
-		ssize_t n = read(j->fd, buf, sizeof(buf));
+		size_t work = 0;
 
-		if (n > 0) {
-			j->out = realloc(j->out, j->len + n + 1);
-			memcpy(j->out + j->len, buf, n);
-			j->len += n;
-			j->out[j->len] = 0;
-			continue;
+		if (!j->failed && (int32_t)(now_ms() - j->until) >= 0)
+			job_abort(j);
+		while (j->fd >= 0 && work < JOB_POLL_BYTES) {
+			ssize_t n = read(j->fd, buf, sizeof(buf));
+
+			if (n > 0) {
+				char *out;
+
+				if ((size_t)n > JOB_MAX_OUTPUT - j->len ||
+					!(out = realloc(j->out, j->len + n + 1))) {
+					job_abort(j);
+					break;
+				}
+				j->out = out;
+				memcpy(j->out + j->len, buf, n);
+				j->len += n;
+				work += n;
+				j->out[j->len] = 0;
+				continue;
+			}
+			if (n < 0 && (errno == EAGAIN || errno == EINTR))
+				break;
+			if (n < 0)
+				j->failed = true;
+			close(j->fd);
+			j->fd = -1;
 		}
-		if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
+		if (!j->exited && j->fd < 0) {
+			/* Keep the leader unreaped while descendants may own stdout:
+			   its PID cannot be reused before a timeout kills the group. */
+			pid_t r = waitpid(j->pid, &j->status, WNOHANG);
+
+			if (r == j->pid)
+				j->exited = true;
+			else if (r < 0 && errno != EINTR) {
+				j->exited = true;
+				j->failed = true;
+			}
+		}
+		if (!j->exited || j->fd >= 0) {
 			pp = &j->next;
 			continue;
 		}
-		/* end of output: the command is done */
-		int status = 0;
-
-		close(j->fd);
-		waitpid(j->pid, &status, 0);
 		*pp = j->next;
 		if (j->cb)
-			j->cb(WIFEXITED(status) ? WEXITSTATUS(status) : -1, j->out, j->user);
+			j->cb(!j->failed && WIFEXITED(j->status) ? WEXITSTATUS(j->status) : -1,
+				  j->out, j->user);
 		free(j->out);
 		free(j);
 	}

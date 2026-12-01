@@ -181,15 +181,45 @@ static int port = 8123, next_id = 1;
 static unsigned char *rx, *msg;
 static size_t rx_len, rx_cap, msg_len;
 
+/* A live websocket does not guarantee that each request gets an answer. */
+#define REQUEST_TIMEOUT_MS 60000u
+
 /* questions waiting for their "result" (ha_request) */
 struct pending {
 	int id;
+	uint32_t until;
 	ha_cb cb;
 	void *user;
 	struct pending *next;
 };
 static struct pending *pending;
 static char err[200];
+
+/* Detach first: a callback can send another request or restart the link. */
+static void pending_expire(uint32_t now)
+{
+	struct pending *expired = NULL;
+
+	for (struct pending **pp = &pending; *pp;) {
+		struct pending *p = *pp;
+
+		if ((int32_t)(now - p->until) < 0) {
+			pp = &p->next;
+			continue;
+		}
+		*pp = p->next;
+		p->next = expired;
+		expired = p;
+	}
+	while (expired) {
+		struct pending *p = expired;
+
+		expired = p->next;
+		snprintf(err, sizeof(err), "Home Assistant did not answer the request within 60 seconds");
+		p->cb(NULL, p->user);
+		free(p);
+	}
+}
 
 const char *ha_error(void) { return err; }
 
@@ -230,8 +260,35 @@ static void say(const char *s)
 	set_status("ha", s);
 }
 
+#define TX_MAX_BYTES (1024u * 1024u)
+#define TX_MAX_ITEMS 128u
+#define TX_STALL_MS 10000u
+#define TX_CHUNK 16384u
+
+struct tx_item {
+	unsigned char *data;
+	size_t len, sent;
+	struct tx_item *next;
+};
+static struct tx_item *tx_head, **tx_tail = &tx_head;
+static size_t tx_bytes, tx_items;
+static uint32_t tx_progress;
+
+static void tx_clear(void)
+{
+	while (tx_head) {
+		struct tx_item *p = tx_head;
+		tx_head = p->next;
+		free(p->data);
+		free(p);
+	}
+	tx_tail = &tx_head;
+	tx_bytes = tx_items = 0;
+}
+
 static void drop(const char *why, int retry_s)
 {
+	tx_clear();
 	if (ssl)
 		SSL_free(ssl);
 	ssl = NULL;
@@ -246,32 +303,72 @@ static void drop(const char *why, int retry_s)
 	pending_fail();
 }
 
-static int send_all(const void *buf, size_t len)
+/* Keep the bytes until written, including across SSL WANT_READ/WANT_WRITE. */
+static int queue_send(const void *buf, size_t len)
 {
-	const char *p = buf;
+	struct tx_item *p;
 
-	while (len) {
+	if (!len)
+		return 0;
+	if (len > TX_MAX_BYTES - tx_bytes || tx_items >= TX_MAX_ITEMS)
+		return -1;
+	p = calloc(1, sizeof(*p));
+	if (!p)
+		return -1;
+	p->data = malloc(len);
+	if (!p->data) {
+		free(p);
+		return -1;
+	}
+	memcpy(p->data, buf, len);
+	p->len = len;
+	if (!tx_head)
+		tx_progress = now_ms();
+	*tx_tail = p;
+	tx_tail = &p->next;
+	tx_bytes += len;
+	tx_items++;
+	return 0;
+}
+
+/* A bounded amount of work per UI round. No poll or sleep on the UI thread. */
+static int tx_flush(void)
+{
+	size_t work = 0;
+
+	while (tx_head && work < 4 * TX_CHUNK) {
+		struct tx_item *p = tx_head;
+		size_t len = p->len - p->sent;
 		ssize_t n;
-		bool again;
 
-		if (ssl) {
-			n = SSL_write(ssl, p, len);
-			again = n <= 0 && (SSL_get_error(ssl, n) == SSL_ERROR_WANT_WRITE ||
-					   SSL_get_error(ssl, n) == SSL_ERROR_WANT_READ);
-		} else {
-			n = send(fd, p, len, MSG_NOSIGNAL);
-			again = n < 0 && errno == EAGAIN;
-		}
-		if (n > 0) {
-			p += n;
-			len -= n;
-		} else if (again) {
-			struct pollfd pf = { .fd = fd, .events = POLLOUT | (ssl ? POLLIN : 0) };
-
-			if (poll(&pf, 1, 2000) <= 0)
-				return -1;
-		} else if (ssl || errno != EINTR) {
+		if (now_ms() - tx_progress >= TX_STALL_MS)
 			return -1;
+		if (len > TX_CHUNK)
+			len = TX_CHUNK;
+		if (ssl) {
+			n = SSL_write(ssl, p->data + p->sent, (int)len);
+			if (n <= 0) {
+				int e = SSL_get_error(ssl, (int)n);
+				return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE ? 0 : -1;
+			}
+		} else {
+			n = send(fd, p->data + p->sent, len, MSG_NOSIGNAL);
+			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+				return 0;
+			if (n <= 0)
+				return -1;
+		}
+		p->sent += n;
+		work += n;
+		tx_bytes -= n;
+		tx_progress = now_ms();
+		if (p->sent == p->len) {
+			tx_head = p->next;
+			if (!tx_head)
+				tx_tail = &tx_head;
+			tx_items--;
+			free(p->data);
+			free(p);
 		}
 	}
 	return 0;
@@ -304,7 +401,7 @@ static int ws_send(int opcode, const char *data, size_t len)
 	memcpy(f + h, &mask, 4);
 	for (size_t i = 0; i < len; i++)
 		f[h + 4 + i] = data[i] ^ ((unsigned char *)&mask)[i & 3];
-	ret = send_all(f, h + 4 + len);
+	ret = queue_send(f, h + 4 + len);
 	free(f);
 	return ret;
 }
@@ -366,6 +463,7 @@ bool ha_request(cJSON *o, ha_cb cb, void *user)
 		return false;
 	p = calloc(1, sizeof(*p));
 	p->id = id;
+	p->until = now_ms() + REQUEST_TIMEOUT_MS;
 	p->cb = cb;
 	p->user = user;
 	p->next = pending;
@@ -662,6 +760,7 @@ void ha_poll(void)
 	uint32_t now = now_ms();
 	struct pollfd pf;
 
+	pending_expire(now);
 	if (st == H_IDLE) {
 		if ((int32_t)(now - t_retry) >= 0 && !job_run(token_cmd, on_token, NULL))
 			st = H_TOKEN;
@@ -724,12 +823,17 @@ void ha_poll(void)
 			 "GET /api/websocket HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\n"
 			 "Connection: Upgrade\r\nSec-WebSocket-Key: dG9vbi11aS13cy1rZXkxNg==\r\n"
 			 "Sec-WebSocket-Version: 13\r\n\r\n", host[0] ? host : addr, port);
-		if (send_all(req, strlen(req))) {
+		if (queue_send(req, strlen(req))) {
 			drop("Home Assistant is not reachable", 20);
 			return;
 		}
 		st = H_UPGRADE;
 		t_rx = now;
+	}
+
+	if (tx_flush()) {
+		drop("Connection lost while sending", 5);
+		return;
 	}
 
 	for (;;) {
@@ -741,8 +845,11 @@ void ha_poll(void)
 		}
 		if (ssl) {
 			n = SSL_read(ssl, rx + rx_len, rx_cap - rx_len);
-			if (n <= 0 && SSL_get_error(ssl, n) == SSL_ERROR_WANT_READ)
-				break;
+			if (n <= 0) {
+				int e = SSL_get_error(ssl, n);
+				if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE)
+					break;
+			}
 		} else {
 			n = recv(fd, rx + rx_len, rx_cap - rx_len, 0);
 			if (n < 0 && (errno == EAGAIN || errno == EINTR))

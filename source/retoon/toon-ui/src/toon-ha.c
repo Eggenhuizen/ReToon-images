@@ -539,6 +539,11 @@ int main(int argc, char **argv)
 		txt = cJSON_PrintUnformatted(r);
 		puts(txt);
 		if (argc == 4) {	/* keep printing what follows (subscriptions) */
+			/* quiet stretches are normal here: no 10 s read limit,
+			   only the time asked for */
+			struct timeval none = { 0 };
+
+			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof(none));
 			alarm(atoi(argv[3]));
 			while ((r = ws_recv())) {
 				txt = cJSON_PrintUnformatted(r);

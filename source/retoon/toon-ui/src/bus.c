@@ -22,10 +22,17 @@ struct sub {
 	struct sub *next;
 };
 
+/* An emergency limit only: on connecting, the broker sends every retained
+   message at once (all discovery configs of a large Zigbee2MQTT set-up),
+   and a retained message that is dropped does not come again. */
+#define QUEUE_MAX_BYTES (16u * 1024u * 1024u)
+#define QUEUE_MAX_ITEMS 8192u
+#define QUEUE_POLL_ITEMS 32u
+
 struct item {
 	int kind;			/* 0 message, 1 connected */
 	char *topic, *payload;
-	size_t len;
+	size_t len, bytes;
 	bool retained;
 	struct item *next;
 };
@@ -34,25 +41,94 @@ static struct mosquitto *m;
 static struct sub *subs;
 static struct item *q_head, **q_tail = &q_head;
 static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
+static size_t q_bytes, q_count, q_dropped;
 static volatile bool online;
 
 static void push(int kind, const struct mosquitto_message *msg)
 {
+	const char *topic = msg ? msg->topic : NULL;
+	const void *payload = msg ? msg->payload : NULL;
+	size_t len = msg ? (size_t)msg->payloadlen : 0;
 	struct item *i = calloc(1, sizeof(*i));
 
+	if (!i)
+		return;
 	i->kind = kind;
-	if (msg) {
-		i->topic = strdup(msg->topic);
-		i->payload = malloc(msg->payloadlen + 1);
-		memcpy(i->payload, msg->payload, msg->payloadlen);
-		i->payload[msg->payloadlen] = 0;
-		i->len = msg->payloadlen;
-		i->retained = msg->retain;
+	i->retained = msg && msg->retain;
+	i->bytes = sizeof(*i);
+	if (topic) {
+		i->topic = strdup(topic);
+		i->payload = malloc(len + 1);
+		if (!i->topic || !i->payload) {
+			free(i->topic);
+			free(i->payload);
+			free(i);
+			return;
+		}
+		if (len)
+			memcpy(i->payload, payload, len);
+		i->payload[len] = 0;
+		i->len = len;
+		i->bytes += strlen(topic) + 1 + len + 1;
 	}
 	pthread_mutex_lock(&q_lock);
+	/* Preserve message order. Under overload discard new data, not commands
+	   selectively. Connection notices must still get through to resubscribe. */
+	while (kind && q_head &&
+		   (q_count >= QUEUE_MAX_ITEMS || i->bytes > QUEUE_MAX_BYTES - q_bytes)) {
+		struct item *old = q_head;
+		q_head = old->next;
+		if (!q_head)
+			q_tail = &q_head;
+		q_count--;
+		q_bytes -= old->bytes;
+		q_dropped++;
+		free(old->topic);
+		free(old->payload);
+		free(old);
+	}
+	if (q_count >= QUEUE_MAX_ITEMS || i->bytes > QUEUE_MAX_BYTES - q_bytes) {
+		q_dropped++;
+		pthread_mutex_unlock(&q_lock);
+		free(i->topic);
+		free(i->payload);
+		free(i);
+		return;
+	}
 	*q_tail = i;
 	q_tail = &i->next;
+	q_count++;
+	q_bytes += i->bytes;
 	pthread_mutex_unlock(&q_lock);
+}
+
+/* Leave the rest queued for the next screen round instead of draining a burst. */
+static struct item *take_items(void)
+{
+	struct item *head, **tail = &head;
+	static uint32_t warned;
+	size_t dropped = 0;
+
+	pthread_mutex_lock(&q_lock);
+	head = q_head;
+	for (unsigned n = 0; *tail && n < QUEUE_POLL_ITEMS; n++) {
+		q_bytes -= (*tail)->bytes;
+		q_count--;
+		tail = &(*tail)->next;
+	}
+	q_head = *tail;
+	*tail = NULL;
+	if (!q_head)
+		q_tail = &q_head;
+	if (q_dropped && now_ms() - warned >= 1000) {
+		dropped = q_dropped;
+		q_dropped = 0;
+		warned = now_ms();
+	}
+	pthread_mutex_unlock(&q_lock);
+	if (dropped)
+		fprintf(stderr, "app MQTT: dropped %zu messages: input queue full\n", dropped);
+	return head;
 }
 
 static void cb_connect(struct mosquitto *mo, void *arg, int rc)
@@ -177,11 +253,7 @@ void appbus_poll(appbus_cb cb)
 
 	if (!m)
 		return;
-	pthread_mutex_lock(&q_lock);
-	i = q_head;
-	q_head = NULL;
-	q_tail = &q_head;
-	pthread_mutex_unlock(&q_lock);
+	i = take_items();
 	for (; i; i = next) {
 		next = i->next;
 		if (i->kind == 1) {
