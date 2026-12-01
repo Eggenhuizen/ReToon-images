@@ -2268,7 +2268,7 @@ async function drawApps() {
 const appServices = list => Array.isArray(list) && list.length ?
   el('p', { className: 'hint', textContent: T`May use in Home Assistant: ${list.join(', ')}` }) : '';
 const appCameras = list => Array.isArray(list) && list.length ?
-  el('p', { className: 'hint', textContent: T`May show cameras: ${list.map(c => c === 'camera.*' ? T('all') : c).join(', ')}` }) : '';
+  el('p', { className: 'hint', textContent: T`May show cameras: ${list.map(c => c === 'camera.*' ? T('all') : c === 'image.*' ? T('all images') : c).join(', ')}` }) : '';
 
 /* ---- overview ------------------------------------------------------------------ */
 const tabShown = n => !$(`#tab-${n}`).hidden;

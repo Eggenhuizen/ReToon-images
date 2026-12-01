@@ -119,6 +119,10 @@
  * true} starts a group of settings under a heading that folds, and
  * "showIf": {"<key>": value or [values]} shows a setting (or a section)
  * only while those settings have one of those values.
+ * Level 15: el.image({camera: "image.qr"}) shows a Home Assistant image
+ * entity (a QR code, a vacuum's map) the same way as a camera: over the
+ * Toon's own connection, listed in the manifest's "cameras" ("image.qr" or
+ * "image.*"); always a still picture, also with stream.
  */
 #include <ctype.h>
 #include <curl/curl.h>
@@ -136,7 +140,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	14
+#define APPS_API	15
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -2537,7 +2541,9 @@ static void pic_fetch(struct pic *p)
 		pic_fail(p, "not connected to Home Assistant");
 		return;
 	}
-	if (p->stream)
+	if (!strncmp(p->camera, "image.", 6))
+		snprintf(path, sizeof(path), "/api/image_proxy/%s", p->camera);
+	else if (p->stream)
 		snprintf(path, sizeof(path), "/api/camera_proxy_stream/%s", p->camera);
 	else
 		snprintf(path, sizeof(path), "/api/camera_proxy/%s?width=%d&height=%d", p->camera, p->w, p->h);
@@ -2825,14 +2831,16 @@ static bool same(const char *a, const char *b)
 	return a == b || (a && b && !strcmp(a, b));
 }
 
-/* may the app show this camera: listed in its manifest's "cameras" as
-   "camera.door", or "camera.*" for any */
+/* may the app show this camera or image entity: listed in its manifest's
+   "cameras" as "camera.door" or "image.qr", or "camera.*" / "image.*" for
+   any of that kind */
 static bool camera_allowed(struct app *a, const char *id)
 {
+	const char *any = strncmp(id, "image.", 6) ? "camera.*" : "image.*";
 	cJSON *v;
 
 	cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(a->manifest, "cameras"))
-		if (cJSON_IsString(v) && (!strcmp(v->valuestring, id) || !strcmp(v->valuestring, "camera.*")))
+		if (cJSON_IsString(v) && (!strcmp(v->valuestring, id) || !strcmp(v->valuestring, any)))
 			return true;
 	return false;
 }
@@ -2875,19 +2883,24 @@ static JSValue js_image(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 		free(url); free(camera); return JS_ThrowRangeError(ctx, "too many image elements");
 	}
 	if (camera) {
-		bool ok = !strncmp(camera, "camera.", 7) && strlen(camera) < 128 && !strpbrk(camera, "/?&# ");
+		bool image = !strncmp(camera, "image.", 6);
+		bool ok = (image || !strncmp(camera, "camera.", 7)) && strlen(camera) < 128 &&
+			  !strpbrk(camera, "/?&# ");
 
 		if (!ok || !camera_allowed(app_of(ctx), camera)) {
 			JSValue e = ok ? JS_ThrowTypeError(ctx, "%s is not in the manifest's \"cameras\"", camera) :
-				    JS_ThrowTypeError(ctx, "camera needs a camera entity id");
+				    JS_ThrowTypeError(ctx, "camera needs a camera or image entity id");
 
 			free(url);
 			free(camera);
 			return e;
 		}
-		/* kept by the camera's id (for the log too) */
+		/* kept by the camera's id (for the log too); an image entity
+		   has no stream */
 		free(url);
 		url = strdup(camera);
+		if (image)
+			stream = false;
 	} else if (!url || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) {
 		free(url);
 		return JS_ThrowTypeError(ctx, "image needs an http or https url, or a camera");
