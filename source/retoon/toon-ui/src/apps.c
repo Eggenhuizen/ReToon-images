@@ -1589,6 +1589,14 @@ lv_obj_t *apps_card(lv_obj_t *parent, cJSON *cfg, int w)
 	/* the page can make the card taller to line up with the cards next to it */
 	lv_obj_add_event_cb(root, card_resized, LV_EVENT_SIZE_CHANGED, c);
 	if (JS_IsFunction(a->ctx, a->screen_fn)) {
+		/* expand arrows in the top right corner: a tap opens the app's screen */
+		lv_obj_t *more = lv_label_create(root);
+
+		lv_obj_set_style_text_font(more, i_tiny, 0);
+		lv_obj_set_style_text_color(more, lv_color_hex(C_MUTED), 0);
+		lv_label_set_text(more, mdi("mdi:arrow-expand", "+"));
+		lv_obj_add_flag(more, LV_OBJ_FLAG_FLOATING);
+		lv_obj_align(more, LV_ALIGN_TOP_RIGHT, S(10), -S(10));
 		lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_set_style_bg_color(root, lv_color_hex(C_CARD_HI), LV_STATE_PRESSED);
 		lv_obj_add_event_cb(root, on_card_tap, LV_EVENT_CLICKED, c);

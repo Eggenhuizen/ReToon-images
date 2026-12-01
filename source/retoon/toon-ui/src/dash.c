@@ -974,9 +974,9 @@ static void set_options(struct card *c, cJSON *options, const char *current)
 						    lv_color_hex(on ? C_SEL_TEXT : C_TEXT), 0);
 		}
 	}
-	/* ReToon's own thermostat with the week program running: a border on
-	   the active preset when it was chosen by hand, orange until the
-	   program's next step, red when locked */
+	/* ReToon's own thermostat: a border on the active preset, blue when the
+	   week program set it (or there is none), orange when it was chosen by
+	   hand until the program's next step, red when locked */
 	if ((c->arc || c->classic) && !strcmp(c->ent, "toon.thermostat")) {
 		struct entity *e = ent_get(c->ent);
 		int hold = ent_num(e, "program", 0) ? ent_num(e, "hold", 0) : 0;
@@ -984,9 +984,9 @@ static void set_options(struct card *c, cJSON *options, const char *current)
 		for (uint32_t k = 0; k < lv_obj_get_child_count(c->btns); k++) {
 			lv_obj_t *b = lv_obj_get_child(c->btns, k);
 
-			lv_obj_set_style_border_color(b, lv_color_hex(hold == 2 ? C_BAD : 0xff9800),
+			lv_obj_set_style_border_color(b, lv_color_hex(hold == 2 ? C_BAD : hold ? 0xff9800 : C_ACCENT),
 						      LV_STATE_CHECKED);
-			lv_obj_set_style_border_width(b, hold ? S(3) : 0, LV_STATE_CHECKED);
+			lv_obj_set_style_border_width(b, S(3), LV_STATE_CHECKED);
 		}
 	}
 }
