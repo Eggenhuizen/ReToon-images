@@ -2,7 +2,8 @@
 # Updating by itself: config/update.conf "auto=" says when ReToon looks for
 # an update (hourly, nightly around 3:00, weekly on Sunday night; off or no
 # file: never). An update that is found is installed (toon-update) and the
-# Toon restarts, after a 30-second countdown on the screen. After that start, the screen shows a banner that it updated
+# Toon restarts, after a 30-second countdown on the screen (with buttons to
+# restart now or to cancel). After that start, the screen shows a banner that it updated
 # itself (the version is noted on the data partition before the restart).
 # With config/apps-autoupdate there too, the installed apps are updated at the
 # same moments (toon-apps update) when ReToon itself has no update: the
@@ -62,19 +63,47 @@ apps_update() {
 	rm -f $out
 }
 
-# a popup that counts down to the restart; it lights a dimmed screen by day,
-# not at night (the nightly look is at 3:00)
+# a popup that counts down to the restart, with a button to restart now and
+# one to cancel; it lights a dimmed screen by day, not at night (the nightly
+# look is at 3:00). Fails (1) when the restart is cancelled. The close cross
+# only hides the popup: the restart still comes.
 warn() {
 	wake=true
 	case $(date +%H) in 0[0-6]) wake=false ;; esac
 	if [ "$(val lang $DIR/language)" = en ]; then
 		t="ReToon restarts in {s} s"; m="Version $1 is installed and is used after the restart."
+		now="Restart now"; cancel="Cancel"
 	else
 		t="ReToon herstart over {s} s"; m="Versie $1 is geïnstalleerd en wordt na de herstart gebruikt."
+		now="Nu herstarten"; cancel="Annuleren"
 	fi
-	say "$(printf '{"title":"%s","message":"%s","style":"popup","timeout":%d,"icon":"mdi:restart","tag":"auto-update","wake":%s}' \
-		"$t" "$m" $RESTART_S $wake)"
-	sleep $RESTART_S
+	say "$(printf '{"title":"%s","message":"%s","style":"popup","timeout":%d,"icon":"mdi:restart","tag":"auto-update","wake":%s,"buttons":["%s","%s"]}' \
+		"$t" "$m" $RESTART_S $wake "$now" "$cancel")"
+	# the answer comes on retoon/notify/event; without one the time runs out
+	end=$(($(date +%s) + RESTART_S))
+	while left=$((end - $(date +%s))); [ $left -gt 0 ]; do
+		e=$(mosquitto_sub -t retoon/notify/event -C 1 -W $left 2>/dev/null) || break
+		case "$e" in *'"tag":"auto-update"'*) ;; *) continue ;; esac
+		case "$e" in
+		*"\"button\":\"$now\""*) return 0 ;;
+		*"\"button\":\"$cancel\""*) return 1 ;;
+		esac
+	done
+	return 0
+}
+
+# the restart was cancelled: the new version starts at the next restart
+cancelled() {
+	rw && rm -f $MARK
+	ro
+	logger -t toon-autoupdate "restart to $1 cancelled on the screen"
+	if [ "$(val lang $DIR/language)" = en ]; then
+		t="Restart cancelled"; m="Version $1 is installed and is used after the next restart."
+	else
+		t="Herstart geannuleerd"; m="Versie $1 is geïnstalleerd en wordt na de volgende herstart gebruikt."
+	fi
+	say "$(printf '{"title":"%s","message":"%s","style":"banner","timeout":10,"icon":"mdi:restart-off","tag":"auto-update","wake":false}' \
+		"$t" "$m")"
 }
 
 # is it time to look, by the setting and what was done last
@@ -108,10 +137,12 @@ while :; do
 				rw && echo "$v" > $MARK
 				ro
 				logger -t toon-autoupdate "installed $v, restarting in $RESTART_S s"
-				warn "$v"
-				sync
-				reboot
-				exit 0
+				if warn "$v"; then
+					sync
+					reboot
+					exit 0
+				fi
+				cancelled "$v"
 			fi
 		fi
 		[ -e $APPS_AUTO ] && apps_update
