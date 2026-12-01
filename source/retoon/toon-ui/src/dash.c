@@ -3311,6 +3311,15 @@ bool dash_theme_day(void)
 	return theme_day_now;
 }
 
+/* the night text on a dark background, the day text on a light one (a
+   button's label: the light buttons of Day need dark text) */
+uint32_t ui_text_on(uint32_t bg)
+{
+	unsigned luma = (299 * (bg >> 16 & 0xff) + 587 * (bg >> 8 & 0xff) + 114 * (bg & 0xff)) / 1000;
+
+	return theme_palettes[luma >= 150][UI_COLOR_TEXT];
+}
+
 static int theme_minutes(const char *value, int fallback)
 {
 	int hours, minutes;

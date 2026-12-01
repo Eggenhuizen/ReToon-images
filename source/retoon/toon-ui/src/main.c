@@ -414,6 +414,7 @@ void info_open(void)
 	lv_obj_add_event_cb(b, info_close, LV_EVENT_CLICKED, NULL);
 	l = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_body, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(C_CARD_HI)), 0);
 	lv_label_set_text(l, tr("Close"));
 	lv_obj_center(l);
 
@@ -425,6 +426,7 @@ void info_open(void)
 	lv_obj_add_event_cb(b, restart_ask, LV_EVENT_CLICKED, NULL);
 	l = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_body, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(C_CARD_HI)), 0);
 	lv_label_set_text(l, tr("Restart"));
 	lv_obj_center(l);
 }

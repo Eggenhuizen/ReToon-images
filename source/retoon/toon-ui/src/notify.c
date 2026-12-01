@@ -361,7 +361,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t color, intp
 	lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
 	lv_obj_set_style_shadow_width(b, 0, 0);
 	lv_obj_add_event_cb(b, popup_button, LV_EVENT_CLICKED, (void *)id);
-	l = label(b, f_body, C_TEXT, text);
+	l = label(b, f_body, ui_text_on(color), text);
 	/* a fixed width: the dots of a label that is too long need one */
 	lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(l, S(160));

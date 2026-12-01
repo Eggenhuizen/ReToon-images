@@ -456,6 +456,8 @@ static JSValue js_button(JSContext *ctx, JSValueConst this, int argc, JSValueCon
 	lv_obj_set_style_text_font(l, f_body, 0);
 	lv_obj_center(l);
 	apply_opts(ctx, b, argc > 1 ? argv[1] : JS_UNDEFINED);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(
+		lv_color_to_u32(lv_obj_get_style_bg_color(b, LV_PART_MAIN)) & 0xffffff)), 0);
 	if (argc > 2)
 		add_click(ctx, b, argv[2]);
 	return el_new(ctx, b);
@@ -1504,6 +1506,7 @@ static void screen_open(struct app *a, cJSON *cfg)
 	lv_obj_add_event_cb(b, screen_close, LV_EVENT_CLICKED, NULL);
 	l = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_body, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(C_CARD_HI)), 0);
 	lv_label_set_text(l, tr("Close"));
 	lv_obj_center(l);
 

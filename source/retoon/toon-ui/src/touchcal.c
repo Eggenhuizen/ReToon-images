@@ -223,6 +223,7 @@ static void ask_keep(void)
 	lv_obj_add_event_cb(b, keep_clicked, LV_EVENT_CLICKED, NULL);
 	l = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_head, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(C_ACCENT)), 0);
 	lv_label_set_text(l, tr("Keep"));
 	lv_obj_center(l);
 	b = lv_button_create(keep_box);
@@ -232,6 +233,7 @@ static void ask_keep(void)
 	lv_obj_add_event_cb(b, again_clicked, LV_EVENT_CLICKED, NULL);
 	l = lv_label_create(b);
 	lv_obj_set_style_text_font(l, f_head, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(ui_text_on(C_CARD_HI)), 0);
 	lv_label_set_text(l, tr("Again"));
 	lv_obj_center(l);
 	t_keep = now_ms();
