@@ -171,6 +171,13 @@ Where the settings are kept:
 
 WiFi is the one thing set on the Toon itself.
 
+**Logging in over SSH with a key.** Put the public key in
+`/root/.ssh/authorized_keys` as usual; options such as `command="..."` work.
+ReToon keeps it in `config/dropbear/authorized_keys` when the Toon restarts
+or updates. To keep it right away (before a power cut, say), run
+`/etc/init.d/S49toon-hostkeys save`. To remove all keys, empty the file and
+run that again.
+
 The **Apps** tab installs, updates and removes apps from the app catalogue
 and holds each app's settings, see [apps.md](apps.md).
 
