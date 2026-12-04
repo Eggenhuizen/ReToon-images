@@ -2107,7 +2107,97 @@ function appAction(what, id, name, button) {
 /* one field of an app's settings form (the Apps tab, or an app card's own
    settings): s from the manifest, v its value now; inputs[s.key] gets a
    function that gives the value to save */
+function qrModules(canvas) {
+  const { width, height } = canvas;
+  const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const dark = (x, y) => {
+    const i = (y * width + x) * 4;
+    return pixels[i] + pixels[i + 1] + pixels[i + 2] < 384;
+  };
+  const bounds = (wantDark, left, top, right, bottom) => {
+    const b = { l: right, t: bottom, r: left - 1, b: top - 1 };
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      if (dark(x, y) !== wantDark) continue;
+      b.l = Math.min(b.l, x); b.t = Math.min(b.t, y);
+      b.r = Math.max(b.r, x); b.b = Math.max(b.b, y);
+    }
+    return b;
+  };
+  const white = bounds(false, 0, 0, width - 1, height - 1);
+  const qr = bounds(true, white.l, white.t, white.r, white.b);
+  const w = qr.r - qr.l + 1, h = qr.b - qr.t + 1;
+  if (Math.min(w, h) < 21 || Math.abs(w - h) > Math.max(w, h) * 0.02) return '';
+  const finder = (rows, x, y) => rows.slice(y, y + 7).every((row, i) =>
+    row.slice(x, x + 7) === ['1111111', '1000001', '1011101', '1011101', '1011101', '1000001', '1111111'][i]);
+  for (let n = 21; n <= 57 && n <= Math.min(w, h); n += 4) {
+    const rows = Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) =>
+      dark(qr.l + Math.floor((x + 0.5) * w / n), qr.t + Math.floor((y + 0.5) * h / n)) ? '1' : '0').join(''));
+    if (finder(rows, 0, 0) && finder(rows, n - 7, 0) && finder(rows, 0, n - 7)) return rows.join('/');
+  }
+  return '';
+}
+
+function qrImageSetting(s, value, inputs) {
+  let current = typeof value === 'string' ? value : '';
+  let selection = 0;
+  const file = el('input', { type: 'file', accept: 'image/png,image/jpeg' });
+  const preview = el('canvas', { width: 130, height: 130, ariaLabel: 'QR code preview' });
+  const status = el('p', { className: 'hint', role: 'status' });
+  const remove = el('button', { type: 'button', textContent: 'Remove QR image', onclick: () => {
+    selection++;
+    current = '';
+    status.textContent = '';
+    draw();
+  } });
+  function draw() {
+    const rows = current.split('/');
+    const n = rows.length;
+    const valid = n >= 21 && n <= 57 && (n - 21) % 4 === 0 && rows.every(row => row.length === n && /^[01]+$/.test(row));
+    preview.hidden = remove.hidden = !valid;
+    if (!valid) return;
+    const unit = Math.floor(130 / (n + 8));
+    const offset = Math.floor((130 - n * unit) / 2);
+    const ctx = preview.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 130, 130);
+    ctx.fillStyle = '#000';
+    rows.forEach((row, y) => [...row].forEach((bit, x) => {
+      if (bit === '1') ctx.fillRect(offset + x * unit, offset + y * unit, unit, unit);
+    }));
+  }
+  file.onchange = async () => {
+    const picked = file.files[0];
+    if (!picked) return;
+    const id = ++selection;
+    file.value = '';
+    try {
+      if (!['image/png', 'image/jpeg'].includes(picked.type) || picked.size > 2 * 1024 * 1024) throw Error();
+      const bitmap = await createImageBitmap(picked);
+      try {
+        const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+        const canvas = el('canvas', {width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale))});
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const next = qrModules(canvas);
+        if (!next) throw Error();
+        if (id !== selection) return;
+        current = next;
+        status.textContent = T('QR image ready. Save to apply it.');
+        draw();
+      } finally { bitmap.close(); }
+    } catch (e) {
+      if (id === selection) status.textContent = T('Choose an upright, cropped QR image in PNG or JPEG format (up to 2 MB).');
+    }
+  };
+  inputs[s.key] = () => current;
+  draw();
+  return el('div', {}, el('label', { textContent: s.label || s.key }, file), preview, remove, status);
+}
+
 function settingRow(s, v, inputs) {
+  if (s.type === 'qrImage') return qrImageSetting(s, v, inputs);
   /* "units": only entities whose state is in one of these units */
   const unitOk = Array.isArray(s.units) && s.units.length ?
     e => s.units.includes((e.state || '').split(' ').slice(1).join(' ')) : undefined;
