@@ -2197,7 +2197,7 @@ function qrImageSetting(s, value, inputs) {
 }
 
 function settingRow(s, v, inputs) {
-  if (s.type === 'qrImage') return qrImageSetting(s, v, inputs);
+  if (s.type === 'secret' && s.format === 'qr-image') return qrImageSetting(s, v, inputs);
   /* "units": only entities whose state is in one of these units */
   const unitOk = Array.isArray(s.units) && s.units.length ?
     e => s.units.includes((e.state || '').split(' ').slice(1).join(' ')) : undefined;
