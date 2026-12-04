@@ -585,6 +585,13 @@
       </details>
     </form>
 
+    <form id="f-ntp" class="card" data-col="1">
+      <h2>Time synchronisation</h2>
+      <label>NTP server <input name="server" maxlength="253" placeholder="pool.ntp.org" autocapitalize="none" spellcheck="false"></label>
+      <button class="primary" type="submit">Save</button>
+      <p class="hint">A hostname or IP address. Leave empty to use pool.ntp.org. Saving restarts time synchronisation.</p>
+    </form>
+
     <form id="f-boot" class="card" data-col="1">
       <h2>Starting up</h2>
       <label class="check"><input type="checkbox" name="autoboot">Always start ReToon</label>

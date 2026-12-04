@@ -420,7 +420,8 @@ void local_poll(void)
 	set_ot("toon.boiler_water", 25, ot, "%.1f");
 	set_ot("toon.return_water", 28, ot, "%.1f");
 	set_ot("toon.flow_setpoint", 1, ot, "%.1f");
-	set_ot("toon.hot_water_setpoint", 56, ot, "%.0f");
+	/* toon-boilerd leaves it out when it is not a real setting */
+	set_file("toon.hot_water_setpoint", BOILER, "hw_setpoint");
 	set_ot("toon.max_heating_setpoint", 57, ot, "%.0f");
 	set_ot("toon.modulation", 17, ot, "%.0f");
 	set_ot("toon.water_pressure", 18, ot, "%.1f");

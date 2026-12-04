@@ -560,7 +560,11 @@ static void entity_value(const char *key, char *out, size_t len)
 	} else if (!strcmp(key, "flow_setpoint")) {
 		ot_f88(1, "%.1f", out, len);
 	} else if (!strcmp(key, "hot_water_setpoint")) {
-		ot_f88(56, "%.0f", out, len);
+		/* toon-boilerd leaves it out when it is not a real setting */
+		if (!file_value(BOILER_FILE, "hw_setpoint", buf, sizeof(buf)))
+			snprintf(out, len, "%s", buf);
+		else
+			snprintf(out, len, NONE);
 	} else if (!strcmp(key, "max_heating_setpoint")) {
 		ot_f88(57, "%.0f", out, len);
 	} else if (!strcmp(key, "max_flow")) {
@@ -573,8 +577,10 @@ static void entity_value(const char *key, char *out, size_t len)
 		/* what the Toon asks for, else what the boiler has */
 		if (!file_value(BOILER_FILE, "hw_wanted", buf, sizeof(buf)))
 			snprintf(out, len, "%.0f", atof(buf));
+		else if (!file_value(BOILER_FILE, "hw_setpoint", buf, sizeof(buf)))
+			snprintf(out, len, "%s", buf);
 		else
-			ot_f88(56, "%.0f", out, len);
+			snprintf(out, len, NONE);
 	} else if (!strcmp(key, "modulation")) {
 		ot_f88(17, "%.0f", out, len);
 	} else if (!strcmp(key, "water_pressure")) {
@@ -775,6 +781,19 @@ static void page_discovery(void)
 	publish(&ext, topic, msg, 1);
 }
 
+/* The hot water number within the installation's own limits (id 48, from
+   toon-boilerd), when it has them; "" without. */
+static void hw_limits(char *out, size_t len)
+{
+	char lo[16], hi[16];
+
+	if (file_value(BOILER_FILE, "hw_min", lo, sizeof(lo)) ||
+	    file_value(BOILER_FILE, "hw_max", hi, sizeof(hi)) || atoi(lo) >= atoi(hi))
+		snprintf(out, len, "%s", "");
+	else
+		snprintf(out, len, "\"min\":%d,\"max\":%d", atoi(lo), atoi(hi));
+}
+
 static void publish_discovery(void)
 {
 	static const char device[] =
@@ -844,6 +863,17 @@ static void publish_discovery(void)
 				snprintf(extra, sizeof(extra), "%s", e->extra);
 			snprintf(extra + strlen(extra), sizeof(extra) - strlen(extra),
 				 ",\"state_topic\":\"%s/%s\"", base, e->key);
+			if (!strcmp(e->key, "hot_water")) {
+				char lim[48], *at = strstr(extra, "\"min\":30,\"max\":80");
+
+				hw_limits(lim, sizeof(lim));
+				if (lim[0] && at) {
+					char rest[1100];
+
+					snprintf(rest, sizeof(rest), "%s", at + strlen("\"min\":30,\"max\":80"));
+					snprintf(at, sizeof(extra) - (at - extra), "%s%s", lim, rest);
+				}
+			}
 		}
 
 		snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", prefix, e->component,
@@ -1110,10 +1140,19 @@ static void meter_publish(int all)
 
 static void publish_states(int all)
 {
-	char topic[160], value[96];
+	static char lim_sent[48] = "-";
+	char topic[160], value[96], lim[48];
 	unsigned int i;
 
 	snap_begin();
+	/* the installation's hot water limits came (or changed) after the
+	   announcement: announce again, with them */
+	hw_limits(lim, sizeof(lim));
+	if (strcmp(lim, lim_sent)) {
+		if (lim_sent[0] != '-')
+			publish_discovery();
+		snprintf(lim_sent, sizeof(lim_sent), "%s", lim);
+	}
 	for (i = 0; i < N_ENTITIES; i++) {
 		struct entity *e = &entities[i];
 

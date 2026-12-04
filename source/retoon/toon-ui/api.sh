@@ -238,6 +238,7 @@ case "$REQUEST_METHOD $PATH_INFO" in
 	cat <<JSON
 {"hostname":"$(esc "$(hostname)")","own_hostname":"$(esc "$(head -n 1 $DIR/hostname 2>/dev/null)")",
 "default_hostname":"toon-$(esc "$(val /run/toon/id id)")",
+"ntp_server":"$(esc "$(val $DIR/ntp.conf server)")",
 "autoboot":"$([ -e $DIR/autoboot ] && echo 1 || echo 0)",
 "root_pw_own":$([ -s $DIR/root.hash ] && echo 1 || echo 0),
 "zwave_mode":"$(esc "$(val $DIR/zwave.conf mode)")","zwave_allow":"$(esc "$(val $DIR/zwave.conf allow)")",
@@ -551,6 +552,28 @@ JSON
 	 mount -o remount,ro /mnt/data
 	 reboot) >/dev/null 2>&1 &
 	exit 0
+	;;
+"POST /settings/ntp")
+	server=$(body | tr -d '\r' | sed -n 's/^server=//p' | head -n 1)
+	if [ -n "$server" ]; then
+		[ ${#server} -le 253 ] && printf '%s\n' "$server" | grep -Eq '^[A-Za-z0-9:][A-Za-z0-9.:-]*$' ||
+			fail "Use an NTP hostname or IP address, without a port"
+	fi
+	# A single colon is host:port, not an IPv6 address.
+	case "$server" in
+	*:*:*) ;;
+	*:*) fail "Use an NTP hostname or IP address, without a port" ;;
+	esac
+	tmp=$(mktemp /tmp/toon-ntp.XXXXXX) || fail "Cannot write the settings" "500 Internal Server Error"
+	printf 'server=%s\n' "$server" > "$tmp"
+	if ! rw; then rm -f "$tmp"; fail "Cannot write the settings" "500 Internal Server Error"; fi
+	if ! atomic_save "$tmp" "$DIR/ntp.conf"; then
+		rm -f "$tmp"; ro; fail "Cannot write the settings" "500 Internal Server Error"
+	fi
+	rm -f "$tmp"
+	ro
+	(/etc/init.d/S49ntpd restart >/dev/null 2>&1 </dev/null &)
+	ok
 	;;
 "POST /settings/hostname")
 	# the name on the network: toon-<id> again when left empty

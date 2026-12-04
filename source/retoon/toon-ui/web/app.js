@@ -1110,7 +1110,7 @@ async function showImport(board) {
 
 // Until the Toon has sent its settings, the fields say so and cannot be
 // used: the grey example values looked like the real ones.
-const loading = [...document.querySelectorAll(['#f-ha', '#f-mqtt', '#f-broker', '#f-ui', '#f-off', '#f-theme', '#f-home', '#f-name', '#f-boot', '#f-web', '#f-zwave', '#f-esphome', '#f-radio', '#f-sound']
+const loading = [...document.querySelectorAll(['#f-ha', '#f-mqtt', '#f-broker', '#f-ui', '#f-off', '#f-theme', '#f-home', '#f-name', '#f-ntp', '#f-boot', '#f-web', '#f-zwave', '#f-esphome', '#f-radio', '#f-sound']
   .map(f => `${f} input, ${f} select, ${f} textarea, ${f} button`).join())].filter(f => !f.disabled);
 for (const f of loading) {
   f.disabled = true;
@@ -1163,6 +1163,7 @@ async function loadSettings() {
   const nm = $('#f-name').hostname;
   nm.value = s.own_hostname || '';
   nm.placeholder = s.default_hostname;
+  $('#f-ntp').server.value = s.ntp_server || '';
   $('#f-boot').autoboot.checked = s.autoboot === '1';
   $('#rootpw-state').textContent = s.root_pw_own ? 'You have set your own password.' : 'The password is still the standard one, "toon".';
   const web = $('#f-web');
@@ -1411,6 +1412,13 @@ $('#f-broker').onsubmit = async ev => {
   const f = ev.target, o = { lan: f.lan.checked ? '1' : '0', username: f.username.value.trim() };
   if (f.password.value) o.password = f.password.value; else o.keep_password = 1;
   try { await api('settings/broker', lines(o)); f.password.value = ''; say('Saved', 'ok'); setTimeout(loadSettings, 2500); } catch (e) { fail(e); }
+};
+$('#f-ntp').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    await api('settings/ntp', lines({ server: ev.target.server.value.trim() }));
+    say('Saved. Time synchronisation restarted.', 'ok');
+  } catch (e) { fail(e); }
 };
 $('#f-name').onsubmit = async ev => {
   ev.preventDefault();
@@ -1671,9 +1679,10 @@ async function loadThState() {
   $('#hw-card').hidden = $('#th-nav-water').hidden = s.ot_dhw !== '1';
   thFold();
   thShow();
-  if (s.hw_setpoint) {
+  if (s.hw_setpoint || s.hw_temp) {
     if (s.hw_temp) hw.append(row('Now', `${s.hw_temp} °C`));
-    hw.append(row('Set to', `${s.hw_setpoint} °C`));
+    /* no setpoint: the installation keeps it to itself */
+    hw.append(row('Set to', s.hw_setpoint ? `${s.hw_setpoint} °C` : T`Installation setting`));
     if (s.hw_wanted && s.hw_wanted !== s.hw_setpoint) hw.append(row('Next', T`${s.hw_wanted} °C, within a minute`));
     hw.append(row('State', s.hw_active === '1' ? 'Active' : 'Idle'));
     if (s.hw_min) hw.append(row('Limits of the installation', `${s.hw_min} – ${s.hw_max} °C`));
@@ -2418,7 +2427,7 @@ async function loadConnStatus() {
 }
 
 /* a Save button lights up only when its form has changes */
-const ARMED = ['#f-ui', '#f-off', '#f-theme', '#f-home', '#f-mqtt', '#f-broker', '#f-zwave', '#f-esphome', '#f-radio', '#f-boot', '#f-name', '#f-sound', '#f-web'];
+const ARMED = ['#f-ui', '#f-off', '#f-theme', '#f-home', '#f-mqtt', '#f-broker', '#f-zwave', '#f-esphome', '#f-radio', '#f-boot', '#f-name', '#f-ntp', '#f-sound', '#f-web'];
 let lastForm = null;
 function armForms() {
   for (const id of ARMED) {

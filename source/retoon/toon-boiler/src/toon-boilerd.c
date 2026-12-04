@@ -256,6 +256,7 @@ static long long last_release = -MIN_OFF_S * 1000LL;
 static volatile sig_atomic_t stop;
 
 static int ot_raw(int id, int *val);
+static int hw_setpoint_ok(double *t);
 static int slave_flags(void);
 
 static void on_signal(int sig)
@@ -506,12 +507,13 @@ static void write_state(void)
 		fprintf(f, "ot_dhw=%d\not_cool=%d\n", !!(slave_flags() & SLAVE_DHW),
 			!!(slave_flags() & SLAVE_COOL));
 	if (mode == MODE_OT && slave_flags() >= 0 && (slave_flags() & SLAVE_DHW)) {
+		double hw;
 		int v;
 
 		if (th_hot_water() > 0)
 			fprintf(f, "hw_wanted=%.0f\n", th_hot_water());
-		if (!ot_raw(56, &v))
-			fprintf(f, "hw_setpoint=%.0f\n", (int16_t)v / 256.0);
+		if (!hw_setpoint_ok(&hw))
+			fprintf(f, "hw_setpoint=%.0f\n", hw);
 		if (!ot_raw(26, &v))
 			fprintf(f, "hw_temp=%.0f\n", (int16_t)v / 256.0);
 		if (!ot_raw(0, &v))
@@ -593,6 +595,26 @@ static double ot_value(int id, double fallback)
 	return ot_raw(id, &v) ? fallback : (int16_t)v / 256.0;
 }
 
+/*
+ * The boiler's hot water setpoint (id 56) when it is a real one: within its
+ * own limits (id 48), else 10-90 °C. Some boilers answer a value around 0
+ * for a setting they keep to themselves (a Vaillant: -0.x, shown as "-0").
+ */
+static int hw_setpoint_ok(double *t)
+{
+	double lo = 10, hi = 90;
+	int v, lim;
+
+	if (ot_raw(56, &v))
+		return -1;
+	*t = (int16_t)v / 256.0;
+	if (!ot_raw(48, &lim) && (int8_t)(lim >> 8) > (int8_t)lim) {
+		lo = (int8_t)lim;
+		hi = (int8_t)(lim >> 8);
+	}
+	return *t >= lo - 0.5 && *t <= hi + 0.5 ? 0 : -1;
+}
+
 /* write a temperature to an OpenTherm data id */
 static void ot_write(uint8_t id, double value)
 {
@@ -611,7 +633,7 @@ static void send_hot_water(void)
 {
 	uint8_t rx[FRAME];
 	double want = th_hot_water(), set = ot_value(56, -1);
-	int limits;
+	int limits, v;
 
 	/* through an ESP only from package v2, which writes it once */
 	if (esp_mode && !esp_has_entity("hot_water_target"))
@@ -625,7 +647,9 @@ static void send_hot_water(void)
 		}
 		return;
 	}
-	if (want <= 0 || set < 0 || slave_flags() < 0 || !(slave_flags() & SLAVE_DHW))
+	/* an answer is needed, not a sensible one: a boiler that answers
+	   about 0 (a setting it keeps to itself) can still take a new one */
+	if (want <= 0 || ot_raw(56, &v) || slave_flags() < 0 || !(slave_flags() & SLAVE_DHW))
 		return;
 	if (!ot_raw(48, &limits) && (int8_t)(limits >> 8) > (int8_t)limits) {
 		if (want > (int8_t)(limits >> 8))

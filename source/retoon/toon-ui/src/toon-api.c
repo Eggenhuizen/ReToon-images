@@ -452,6 +452,7 @@ static void settings(void)
 	js("hostname", host(), 1);
 	js("own_hostname", own ? own : "", 0);
 	js("default_hostname", def, 0);
+	js("ntp_server", v(DIR "/ntp.conf", "server"), 0);
 	js("autoboot", exists(DIR "/autoboot") ? "1" : "0", 0);
 	printf(",\"root_pw_own\":%d", nonempty(DIR "/root.hash"));
 	js("zwave_mode", v(zw, "mode"), 0);
