@@ -2137,12 +2137,42 @@ function qrModules(canvas) {
   return '';
 }
 
+function wifiQrModules(ssid, password) {
+  const len = value => new TextEncoder().encode(value).length;
+  if (!ssid || len(ssid) > 32 || !(/^[0-9a-f]{64}$/i.test(password) || (len(password) >= 8 && len(password) <= 63))) return '';
+  const escape = value => value.replace(/[\\;,:\"]/g, '\\$&');
+  const code = qrcode(0, 'M');
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  code.addData(`WIFI:T:WPA;S:${escape(ssid)};P:${escape(password)};;`);
+  code.make();
+  const n = code.getModuleCount();
+  return n > 57 ? '' : Array.from({ length: n }, (_, y) =>
+    Array.from({ length: n }, (_, x) => code.isDark(y, x) ? '1' : '0').join('')).join('/');
+}
+
 function qrImageSetting(s, value, inputs) {
   let current = typeof value === 'string' ? value : '';
   let selection = 0;
   const file = el('input', { type: 'file', accept: 'image/png,image/jpeg' });
   const preview = el('canvas', { width: 130, height: 130, ariaLabel: 'QR code preview' });
   const status = el('p', { className: 'hint', role: 'status' });
+  const ssid = el('input', { type: 'text', autocomplete: 'off' });
+  const password = el('input', { type: 'password', autocomplete: 'new-password' });
+  const generate = el('button', { type: 'button', textContent: 'Generate Wi-Fi QR', onclick: () => {
+    const next = wifiQrModules(ssid.value, password.value);
+    if (!next) {
+      status.textContent = T('Enter a Wi-Fi network name and a valid WPA password.');
+      return;
+    }
+    selection++;
+    password.value = '';
+    setQr(next);
+  } });
+  function setQr(next) {
+    current = next;
+    status.textContent = T('QR image ready. Save to apply it.');
+    draw();
+  }
   const remove = el('button', { type: 'button', textContent: 'Remove QR image', onclick: () => {
     selection++;
     current = '';
@@ -2183,9 +2213,7 @@ function qrImageSetting(s, value, inputs) {
         const next = qrModules(canvas);
         if (!next) throw Error();
         if (id !== selection) return;
-        current = next;
-        status.textContent = T('QR image ready. Save to apply it.');
-        draw();
+        setQr(next);
       } finally { bitmap.close(); }
     } catch (e) {
       if (id === selection) status.textContent = T('Choose an upright, cropped QR image in PNG or JPEG format (up to 2 MB).');
@@ -2193,7 +2221,10 @@ function qrImageSetting(s, value, inputs) {
   };
   inputs[s.key] = () => current;
   draw();
-  return el('div', {}, el('label', { textContent: s.label || s.key }, file), preview, remove, status);
+  const manual = el('details', {}, el('summary', { textContent: 'Generate from Wi-Fi settings' }),
+    el('label', { textContent: 'Wi-Fi network name' }, ssid),
+    el('label', { textContent: 'Wi-Fi password' }, password), generate);
+  return el('div', {}, el('label', { textContent: s.label || s.key }, file), manual, preview, remove, status);
 }
 
 function settingRow(s, v, inputs) {

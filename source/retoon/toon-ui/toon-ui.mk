@@ -46,7 +46,7 @@ define TOON_UI_INSTALL_TARGET_CMDS
 	# fetches them again after every change (a number set by hand was
 	# forgotten once, and browsers kept an old app.js)
 	v=$$(cat $(TOON_UI_PKGDIR)/web/app.js $(TOON_UI_PKGDIR)/web/i18n.js \
-		$(TOON_UI_PKGDIR)/web/style.css $(TOON_UI_PKGDIR)/../toon-bus/web/toonbus.js | \
+		$(TOON_UI_PKGDIR)/web/qrcode.js $(TOON_UI_PKGDIR)/web/style.css $(TOON_UI_PKGDIR)/../toon-bus/web/toonbus.js | \
 		sha256sum | cut -c1-10) && \
 	sed -i "s/\(\.\(css\|js\)\)?v=[0-9a-z]*/\1?v=$$v/g" $(TARGET_DIR)/usr/share/toon/web/index.html && \
 	grep -q "app.js?v=$$v" $(TARGET_DIR)/usr/share/toon/web/index.html
