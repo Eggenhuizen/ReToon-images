@@ -154,6 +154,7 @@ Where the settings are kept:
 |---|---|
 | Home Assistant: log in through Home Assistant's own login page, or paste a token yourself ("Manual token"); optional certificate check | `config/ha.conf` |
 | Name of this Toon on the network (empty = `toon-<id>`) | `config/hostname` |
+| NTP server (System tab, Time synchronisation): a host name or IP address, without a port; empty = `pool.ntp.org`. Saving restarts the time synchronisation | `config/ntp.conf` |
 | Starting up: always start ReToon (off at first), or go back to the original software at the next restart | `config/autoboot` and `boot.scr` on p1 |
 | MQTT broker | `config/mqtt.conf` |
 | The Toon's own broker open to the network, with its user name and password | `config/broker.conf` |
