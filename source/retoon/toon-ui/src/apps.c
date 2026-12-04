@@ -123,6 +123,9 @@
  * entity (a QR code, a vacuum's map) the same way as a camera: over the
  * Toon's own connection, listed in the manifest's "cameras" ("image.qr" or
  * "image.*"); always a still picture, also with stream.
+ * Level 16: el.qr({text, w, x, y, align}) draws a QR code of a text (a WiFi
+ * login "WIFI:T:WPA;S:<name>;P:<password>;;", a link): dark on white with a
+ * quiet zone, w the whole square (standard 200). Up to 1024 bytes.
  */
 #include <ctype.h>
 #include <curl/curl.h>
@@ -140,7 +143,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	15
+#define APPS_API	16
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -377,6 +380,52 @@ static lv_obj_t *plain_box(lv_obj_t *parent)
 	lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_flag(o, LV_OBJ_FLAG_EVENT_BUBBLE);
 	return o;
+}
+
+/* Level 16: a QR code of a text, on a white square with a quiet zone */
+static JSValue js_qr(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
+{
+	lv_obj_t *p = el_obj(ctx, this), *o, *q;
+	JSValueConst opts = argc > 0 ? argv[0] : JS_UNDEFINED;
+	const char *txt = NULL;
+	size_t len = 0;
+	double w = 200;
+	int32_t side, pad;
+	JSValue v;
+
+	if (!p)
+		return JS_UNDEFINED;
+	v = JS_IsObject(opts) ? JS_GetPropertyStr(ctx, opts, "text") : JS_UNDEFINED;
+	if (JS_IsString(v))
+		txt = JS_ToCStringLen(ctx, &len, v);
+	JS_FreeValue(ctx, v);
+	if (!txt || !len || len > 1024) {
+		if (txt)
+			JS_FreeCString(ctx, txt);
+		return JS_ThrowTypeError(ctx, "qr needs a text of 1 to 1024 bytes");
+	}
+	opt_num(ctx, opts, "w", &w);
+	side = LV_MAX(S(40), S(w));
+	pad = side / 12;			/* the quiet zone scanners need */
+	o = plain_box(p);
+	lv_obj_set_style_bg_color(o, lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+	apply_opts(ctx, o, opts);
+	lv_obj_set_size(o, side, side);		/* always square */
+	q = lv_qrcode_create(o);
+	lv_qrcode_set_size(q, side - 2 * pad);
+	lv_qrcode_set_dark_color(q, lv_color_black());
+	lv_qrcode_set_light_color(q, lv_color_white());
+	lv_obj_center(q);
+	lv_obj_add_flag(q, LV_OBJ_FLAG_EVENT_BUBBLE);
+	lv_obj_remove_flag(q, LV_OBJ_FLAG_CLICKABLE);
+	if (lv_qrcode_update(q, txt, len) != LV_RESULT_OK) {
+		JS_FreeCString(ctx, txt);
+		lv_obj_delete(o);
+		return JS_ThrowRangeError(ctx, "qr: the text does not fit in a QR code");
+	}
+	JS_FreeCString(ctx, txt);
+	return el_new(ctx, o);
 }
 
 static JSValue js_box(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
@@ -1209,6 +1258,7 @@ static const JSCFunctionListEntry el_proto[] = {
 	JS_CFUNC_DEF("flow", 1, js_flow),
 	JS_CFUNC_DEF("time", 2, js_time),
 	JS_CFUNC_DEF("image", 1, js_image),
+	JS_CFUNC_DEF("qr", 1, js_qr),
 	JS_CFUNC_DEF("set", 1, js_set),
 	JS_CFUNC_DEF("onClick", 1, js_on_click),
 	JS_CGETSET_DEF("width", js_width, NULL),
