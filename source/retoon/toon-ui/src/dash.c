@@ -933,7 +933,10 @@ static void set_options(struct card *c, cJSON *options, const char *current)
 			char label[48];
 
 			snprintf(label, sizeof(label), "%s", list[i]);
-			if (!strncmp(c->feature, "climate-", 8) && state_text(list[i])) {
+			/* the Toon's own option lists (toon.boiler_connection) in the
+			   screen's language; another select keeps its options as written */
+			if ((!strncmp(c->feature, "climate-", 8) || !strncmp(c->ent, "toon.", 5)) &&
+			    state_text(list[i])) {
 				snprintf(label, sizeof(label), "%s", state_text(list[i]));
 			} else if (!strncmp(c->feature, "climate-", 8)) {
 				label[0] = toupper(label[0]);

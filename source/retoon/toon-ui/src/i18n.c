@@ -271,6 +271,28 @@ static const char *const states_nl[][2] = {
 	{ "windy", "Winderig" }, { "windy-variant", "Winderig" }, { "exceptional", "Uitzonderlijk" },
 	{ "good", "Goed" }, { "fair", "Redelijk" }, { "moderate", "Matig" }, { "poor", "Slecht" },
 	{ "OpenTherm", "OpenTherm" }, { "On/off", "Aan/uit" }, { "Detecting", "Zoeken" },
+	/* toon-boilerd's connection messages (toon.boiler_message) */
+	{ "No boiler module", "Geen ketelmodule" }, { "no boiler module", "Geen ketelmodule" },
+	{ "waiting for the boiler module", "Wacht op de ketelmodule" },
+	{ "boiler module restarted", "Ketelmodule opnieuw gestart" },
+	{ "boiler module stopped answering", "Ketelmodule antwoordt niet meer" },
+	{ "module did not answer", "Module antwoordde niet" },
+	{ "on/off contact selected", "Aan/uit-contact gekozen" },
+	{ "an OpenTherm module on an ESP has no on/off contact", "Een OpenTherm-module op een ESP heeft geen aan/uit-contact" },
+	{ "looking for an OpenTherm device", "Zoekt een OpenTherm-apparaat" },
+	{ "OpenTherm device found", "OpenTherm-apparaat gevonden" },
+	{ "OpenTherm device answering again", "OpenTherm-apparaat antwoordt weer" },
+	{ "OpenTherm device not answering, connecting again", "OpenTherm-apparaat antwoordt niet, opnieuw verbinden" },
+	{ "OpenTherm device not answering; OpenTherm stays on, the Toon keeps trying",
+	  "OpenTherm-apparaat antwoordt niet; OpenTherm blijft aan, de Toon blijft het proberen" },
+	{ "no OpenTherm device found, back to on/off", "Geen OpenTherm-apparaat gevonden, terug naar aan/uit" },
+	{ "OpenTherm module (ESPHome) connection lost", "Verbinding met de OpenTherm-module (ESPHome) verbroken" },
+};
+
+/* state texts with a value at the end: "<English prefix><value>" */
+static const char *const states_nl_prefix[][2] = {
+	{ "OpenTherm module (ESPHome) connected: ", "OpenTherm-module (ESPHome) verbonden: " },
+	{ "OpenTherm module (ESPHome) not reachable: ", "OpenTherm-module (ESPHome) niet bereikbaar: " },
 };
 
 void lang_load(void)
@@ -297,6 +319,15 @@ const char *state_text(const char *state)
 	for (size_t i = 0; i < sizeof(states_nl) / sizeof(states_nl[0]); i++)
 		if (!strcmp(states_nl[i][0], state))
 			return states_nl[i][1];
+	for (size_t i = 0; i < sizeof(states_nl_prefix) / sizeof(states_nl_prefix[0]); i++) {
+		size_t n = strlen(states_nl_prefix[i][0]);
+		static char buf[160];
+
+		if (!strncmp(states_nl_prefix[i][0], state, n)) {
+			snprintf(buf, sizeof(buf), "%s%s", states_nl_prefix[i][1], state + n);
+			return buf;
+		}
+	}
 	return NULL;
 }
 
