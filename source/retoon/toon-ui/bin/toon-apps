@@ -28,8 +28,17 @@ check_id() {
 
 case "$1" in
 list)
-	$FETCH "$SRC/index.json" ||
-		fail "Could not reach the app catalogue on GitHub. Is this ReToon connected to the internet?"
+	# kept for 10 minutes: fetching it takes seconds on a Toon 1, and the web
+	# page asks each time the Apps tab opens (install and update fetch anew)
+	cache=/tmp/toon-apps-index.json
+	if [ -s $cache ] && [ -n "$(find $cache -mmin -10 2>/dev/null)" ]; then
+		cat $cache
+		exit 0
+	fi
+	$FETCH "$SRC/index.json" > $cache.$$ ||
+		{ rm -f $cache.$$; fail "Could not reach the app catalogue on GitHub. Is this ReToon connected to the internet?"; }
+	mv -f $cache.$$ $cache
+	cat $cache
 	;;
 install)
 	check_id "$2"

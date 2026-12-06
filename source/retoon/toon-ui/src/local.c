@@ -192,6 +192,19 @@ static void set_str_attr(struct entity *e, const char *name, const char *v)
 	e->dirty = true;
 }
 
+/* Why the installation's values are missing, shown instead of "Unavailable"
+   (attribute "unavailable_text"): no boiler module, on/off control (which
+   tells nothing), or OpenTherm without this value. Set by local_poll. */
+static const char *ot_why = "No boiler module";
+
+static void ot_missing(const char *id)
+{
+	struct entity *e = ent_get(id);
+
+	set_str_attr(e, "unavailable_text", ot_why);
+	ent_set(e, "unavailable");
+}
+
 /* An OpenTherm data id from toon-boilerd: 0 if the boiler has a value. */
 static int ot_raw(int id, int *val)
 {
@@ -212,7 +225,7 @@ static void set_ot(const char *id, int ot_id, bool ot, const char *fmt)
 	int v;
 
 	if (!ot || ot_raw(ot_id, &v)) {
-		ent_set(ent_get(id), "unavailable");
+		ot_missing(id);
 		return;
 	}
 	snprintf(out, sizeof(out), fmt, (int16_t)v / 256.0);
@@ -378,7 +391,7 @@ static void opentherm_poll(void)
 		fclose(f);
 	for (int i = 0; i < nots; i++)
 		if (!seen[i])
-			ent_set(ent_get(ot_ids[i]), "unavailable");
+			ot_missing(ot_ids[i]);
 }
 
 void local_poll(void)
@@ -417,6 +430,7 @@ void local_poll(void)
 	link = !file_value(BOILER, "link", buf, sizeof(buf)) && !strcmp(buf, "ok");
 	file_value(BOILER, "mode", mode, sizeof(mode));
 	ot = link && !strcmp(mode, "opentherm");
+	ot_why = !link ? "No boiler module" : !ot ? "Not with on/off" : "Not reported";
 	set_ot("toon.boiler_water", 25, ot, "%.1f");
 	set_ot("toon.return_water", 28, ot, "%.1f");
 	set_ot("toon.flow_setpoint", 1, ot, "%.1f");
@@ -433,7 +447,7 @@ void local_poll(void)
 		snprintf(buf, sizeof(buf), "%d", v & 0xff);
 		ent_set(ent_get("toon.fault_code"), buf);
 	} else {
-		ent_set(ent_get("toon.fault_code"), "unavailable");
+		ot_missing("toon.fault_code");
 	}
 	if (ot && !ot_raw(0, &status)) {
 		ent_set(ent_get("toon.flame"), status & 0x08 ? "on" : "off");
@@ -442,11 +456,11 @@ void local_poll(void)
 		ent_set(ent_get("toon.hot_water_active"), status & 0x04 ? "on" : "off");
 		ent_set(ent_get("toon.cooling_active"), status & 0x10 ? "on" : "off");
 	} else {
-		ent_set(ent_get("toon.flame"), "unavailable");
-		ent_set(ent_get("toon.boiler_fault"), "unavailable");
-		ent_set(ent_get("toon.heating_active"), "unavailable");
-		ent_set(ent_get("toon.hot_water_active"), "unavailable");
-		ent_set(ent_get("toon.cooling_active"), "unavailable");
+		ot_missing("toon.flame");
+		ot_missing("toon.boiler_fault");
+		ot_missing("toon.heating_active");
+		ot_missing("toon.hot_water_active");
+		ot_missing("toon.cooling_active");
 	}
 	e = ent_get("toon.hot_water");
 	if (ot && !ot_raw(56, &v) && !ot_raw(3, &t) && (t & 0x0100)) {
@@ -460,7 +474,7 @@ void local_poll(void)
 		set_str_attr(e, "status_text", buf);
 		ent_set(e, status & 0x04 ? "on" : "off");
 	} else {
-		ent_set(e, "unavailable");
+		ot_missing("toon.hot_water");
 	}
 	if (!link)
 		ent_set(ent_get("toon.boiler_message"), "No boiler module");

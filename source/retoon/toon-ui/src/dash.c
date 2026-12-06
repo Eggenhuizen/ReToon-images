@@ -407,7 +407,11 @@ static void fmt_state(struct entity *e, const char *domain, char *out, size_t le
 		return;
 	}
 	if (is_unknown(s)) {
-		snprintf(out, len, "%s", tr(!strcmp(s, "unknown") ? "Unknown" : "Unavailable"));
+		/* the Toon's own installation values say why (local.c) */
+		const char *why = !strcmp(domain, "toon") && !strcmp(s, "unavailable") ?
+			ent_str(e, "unavailable_text") : NULL;
+
+		snprintf(out, len, "%s", tr(why ? why : !strcmp(s, "unknown") ? "Unknown" : "Unavailable"));
 		return;
 	}
 	v = strtod(s, &end);

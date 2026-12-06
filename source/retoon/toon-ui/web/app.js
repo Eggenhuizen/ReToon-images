@@ -392,13 +392,14 @@ function render() {
     $('#cards-title').textContent = T`Cards on "${T('Home page (dimmed)')}"`;
     props.replaceChildren(
       el('p', { className: 'hint', textContent: 'Shown while the screen is dimmed (Screen, Brightness). A touch wakes the screen and shows the home page, without pressing anything.' }));
-  } else
+  } else {
+  $('#cards-title').textContent = T`Cards on "${v.title || T`Page ${cur + 1}`}"`;
   props.replaceChildren(
     field('Name', v.title || '', x => {
       v.title = x;	/* update in place: redrawing would take the focus away */
       const li = $('#views li.on .t > span');
       if (li) li.textContent = x || T`Page ${cur + 1}`;
-      $('#cards-title').textContent = T`Cards on "${x || 'this page'}"`;
+      $('#cards-title').textContent = T`Cards on "${x || T`Page ${cur + 1}`}"`;
     }),
     field('Icon', v.icon || '', x => { if (x) v.icon = x; else delete v.icon; }, 'mdi:home'),
     el('button', { type: 'button', textContent: 'Duplicate page', onclick: () => duplicatePage(v, cur) }),
@@ -424,6 +425,7 @@ function render() {
       return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Not in the navigation bar, only opened from a card' })),
         el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' }));
     })()]), hideBarBox(v));
+  }
 
   const cards = cardsOf(v);
   const rows = Math.max(pageRows(), ...cards.map(c => c.position.y + c.position.h)) + 1;
@@ -2308,11 +2310,17 @@ function apCount(page, n) {
   b.textContent = `${T(b.dataset.en)} (${n})`;
 }
 
+/* The installed apps are drawn at once; the catalogue (from GitHub, seconds on
+   a Toon 1) adds the update buttons and the Available page when it arrives. */
+let appsDraw = 0;
 async function drawApps() {
+  const run = ++appsDraw;
   const cat = api('apps/catalogue').then(r => r.json()).catch(e => ({ error: e.message }));
   await loadApps();
-  const offered = {}, level = (await cat).api || 1;
-  for (const c of ((await cat).index || {}).apps || []) offered[c.id] = c;
+  if (run !== appsDraw) return;
+  const manages = {};
+  if ($('#catalogue').dataset.done !== '1')
+    $('#catalogue').replaceChildren(el('p', { className: 'hint', textContent: 'Loading…' }));
   const box = $('#apps');
   if (!apps.length)
     box.replaceChildren(el('p', { className: 'hint', textContent: 'No apps are installed on this ReToon.' }));
@@ -2320,14 +2328,9 @@ async function drawApps() {
     const m = a.manifest, inputs = {};
     const rows = (m.settings || []).length ?
       [settingsForm(m.settings, s => s.key in a.values ? a.values[s.key] : s.default, inputs)] : [];
-    const name = m.name || a.dir, c = offered[a.dir];
+    const name = m.name || a.dir;
     const manage = el('div', { className: 'row' });
-    if (c && cmpVersion(c.version, m.version) > 0) {
-      const b = el('button', { type: 'button', textContent: T`Update to ${c.version}` });
-      if (c.api > level) Object.assign(b, { disabled: true, title: 'Needs a newer ReToon' });
-      else b.onclick = appAction('update', a.dir, name, b);
-      manage.append(b);
-    }
+    manages[a.dir] = { manage, name, version: m.version };
     const rm = el('button', { type: 'button', className: 'danger', textContent: 'Remove' });
     rm.onclick = appAction('remove', a.dir, name, rm);
     manage.append(rm);
@@ -2352,10 +2355,24 @@ async function drawApps() {
     return form;
   }));
 
-  const more = Object.values(offered).filter(c => !apps.some(a => a.dir === c.id));
   apCount('installed', apps.length);
+
+  const got = await cat;
+  if (run !== appsDraw) return;
+  const offered = {}, level = got.api || 1;
+  for (const c of (got.index || {}).apps || []) offered[c.id] = c;
+  for (const [id, { manage, name, version }] of Object.entries(manages)) {
+    const c = offered[id];
+    if (!c || cmpVersion(c.version, version) <= 0) continue;
+    const b = el('button', { type: 'button', textContent: T`Update to ${c.version}` });
+    if (c.api > level) Object.assign(b, { disabled: true, title: 'Needs a newer ReToon' });
+    else b.onclick = appAction('update', id, name, b);
+    manage.prepend(b);
+  }
+  const more = Object.values(offered).filter(c => !apps.some(a => a.dir === c.id));
   apCount('available', more.length);
-  const hint = (await cat).error ? (await cat).error :
+  $('#catalogue').dataset.done = '1';
+  const hint = got.error ? got.error :
     !more.length ? 'Every app in the catalogue is installed.' : '';
   $('#catalogue').replaceChildren(hint ? el('p', { className: 'hint', textContent: hint }) : '', ...more.map(c => {
     const b = el('button', { className: 'primary', type: 'button', textContent: 'Install' });
