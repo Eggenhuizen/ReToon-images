@@ -2116,11 +2116,87 @@ function appAction(what, id, name, button) {
 /* one field of an app's settings form (the Apps tab, or an app card's own
    settings): s from the manifest, v its value now; inputs[s.key] gets a
    function that gives the value to save */
+/* ---- the "location" app setting (level 17): a map --------------------------- */
+/* Leaflet (in leaflet/) is loaded only for a form that has one. The value is
+   { lat, lon, source } (source "browser" or "map"), or "" for Home
+   Assistant's home location, which the Toon then follows. */
+const MAP_TILES = 'https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/standaard/EPSG:3857/{z}/{x}/{y}.png';
+let leafletLoad = null, haLocation = null;
+function loadLeaflet() {
+  if (!leafletLoad) leafletLoad = new Promise((ok, no) => {
+    const sc = el('script', { src: 'leaflet/leaflet.js' });
+    sc.onload = ok;
+    sc.onerror = () => { leafletLoad = null; no(new Error('The map could not be loaded')); };
+    document.head.append(el('link', { rel: 'stylesheet', href: 'leaflet/leaflet.css' }), sc);
+  });
+  return leafletLoad;
+}
+function getHaLocation() {
+  if (!haLocation) haLocation = api('ha/location').then(r => r.json())
+    .then(j => (isFinite(j.lat) && isFinite(j.lon) ? j : null)).catch(() => { haLocation = null; return null; });
+  return haLocation;
+}
+function locationSetting(s, v, inputs) {
+  let cur = v && typeof v === 'object' && isFinite(v.lat) && isFinite(v.lon) ? { ...v } : '';
+  let ha = null, map = null, mark = null;
+  inputs[s.key] = () => cur;
+  const where = el('p', { className: 'hint' });
+  const box = el('div', { className: 'loc-map' });
+  const show = (lat, lon, zoom) => {
+    if (!map) return;
+    if (!mark) mark = L.circleMarker([lat, lon], { radius: 9, color: '#e53935', weight: 3, fillColor: '#e53935',
+      fillOpacity: 0.35 }).addTo(map);
+    else mark.setLatLng([lat, lon]);
+    map.setView([lat, lon], zoom || Math.max(map.getZoom(), 15));
+  };
+  const draw = () => {
+    if (cur) {
+      where.textContent = `${T(cur.source === 'browser' ? "This device's location" : 'A place chosen on the map')}: ` +
+        `${(+cur.lat).toFixed(5)}, ${(+cur.lon).toFixed(5)}`;
+      show(cur.lat, cur.lon);
+    } else if (ha) {
+      where.textContent = `${T("Home Assistant's home location")}: ${(+ha.lat).toFixed(5)}, ${(+ha.lon).toFixed(5)}`;
+      show(ha.lat, ha.lon);
+    } else where.textContent = T('No location yet: tap your home on the map.');
+  };
+  const pick = (lat, lon, source) => { cur = { lat: +(+lat).toFixed(6), lon: +(+lon).toFixed(6), source }; draw(); say('Not saved yet'); };
+  const browser = () => {
+    if (!navigator.geolocation || !window.isSecureContext)
+      return say('This browser does not give its location here: tap your home on the map.', 'bad');
+    say('Asking this device for its location…');
+    navigator.geolocation.getCurrentPosition(
+      p => { pick(p.coords.latitude, p.coords.longitude, 'browser');
+        say(T`Location found (within about ${Math.round(p.coords.accuracy)} m). Check it on the map, then save.`, 'ok'); },
+      e => say(e.code === 1 ? 'The location was not allowed: tap your home on the map.' :
+        'The location could not be found: tap your home on the map.', 'bad'),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  };
+  const haBtn = el('button', { type: 'button', textContent: "Home Assistant's location", disabled: true,
+    onclick: () => { cur = ''; draw(); say('Not saved yet'); } });
+  Promise.all([loadLeaflet(), getHaLocation()]).then(([, h]) => {
+    ha = h;
+    haBtn.disabled = !ha;
+    map = L.map(box, { center: [52.2, 5.3], zoom: 7, maxZoom: 19 });
+    L.tileLayer(MAP_TILES, { maxZoom: 19, attribution: 'Kaart: <a href="https://www.pdok.nl" target="_blank">Kadaster / PDOK</a>' }).addTo(map);
+    map.on('click', ev => pick(ev.latlng.lat, ev.latlng.lng, 'map'));
+    /* drawn while hidden (another tab): size it again when it shows */
+    new ResizeObserver(() => map.invalidateSize()).observe(box);
+    draw();
+    if (!cur && !ha) browser();	/* no place at all: ask this device */
+  }).catch(e => { where.textContent = T(e.message); });
+  draw();
+  return el('div', { className: 'loc-setting' }, el('label', { textContent: s.label || s.key }), where, box,
+    el('p', { className: 'hint', textContent: 'Tap the map to choose another place.' }),
+    el('div', { className: 'row' }, haBtn,
+      el('button', { type: 'button', textContent: "This device's location", onclick: browser })));
+}
+
 function settingRow(s, v, inputs) {
   /* "units": only entities whose state is in one of these units */
   const unitOk = Array.isArray(s.units) && s.units.length ?
     e => s.units.includes((e.state || '').split(' ').slice(1).join(' ')) : undefined;
   let inp;
+  if (s.type === 'location') return locationSetting(s, v, inputs);
   if (s.type === 'entity') {
     let cur = typeof v === 'string' ? v : '';
     inputs[s.key] = () => cur;
@@ -2212,6 +2288,26 @@ function settingsForm(list, valueOf, inputs, other = () => undefined) {
 
 /* the installed apps, each with a form made from the settings its manifest
    lists, and below them what the catalogue has that is not installed */
+/* the Apps tab's own pages: what is installed, and what the catalogue offers */
+let apPage = 'installed';
+try { apPage = localStorage.getItem('apPage') || apPage; } catch (e) {}
+function apShow(page) {
+  if (page && $(`#ap-nav button[data-sub=${page}]`)) apPage = page;
+  if (!$(`#ap-nav button[data-sub=${apPage}]`)) apPage = 'installed';
+  for (const x of document.querySelectorAll('#ap-nav button')) x.classList.toggle('on', x.dataset.sub === apPage);
+  for (const x of document.querySelectorAll('.ap-page')) x.hidden = x.dataset.page !== apPage;
+  masonry();
+  try { localStorage.setItem('apPage', apPage); } catch (e) {}
+}
+for (const b of document.querySelectorAll('#ap-nav button')) b.onclick = () => apShow(b.dataset.sub);
+apShow();
+/* the number of apps on each page's button */
+function apCount(page, n) {
+  const b = $(`#ap-nav button[data-sub=${page}]`);
+  if (!b.dataset.en) b.dataset.en = b.textContent;
+  b.textContent = `${T(b.dataset.en)} (${n})`;
+}
+
 async function drawApps() {
   const cat = api('apps/catalogue').then(r => r.json()).catch(e => ({ error: e.message }));
   await loadApps();
@@ -2257,6 +2353,8 @@ async function drawApps() {
   }));
 
   const more = Object.values(offered).filter(c => !apps.some(a => a.dir === c.id));
+  apCount('installed', apps.length);
+  apCount('available', more.length);
   const hint = (await cat).error ? (await cat).error :
     !more.length ? 'Every app in the catalogue is installed.' : '';
   $('#catalogue').replaceChildren(hint ? el('p', { className: 'hint', textContent: hint }) : '', ...more.map(c => {

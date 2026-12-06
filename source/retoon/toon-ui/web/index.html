@@ -559,17 +559,24 @@
 </section>
 
 <section id="tab-apps" hidden>
-  <p class="hint">Apps installed on this ReToon and their settings. To show an app on the screen, add an "App" card
-  to a page under Screen.</p>
-  <div class="card">
-    <label class="check"><input type="checkbox" id="apps-auto"> Update apps by themselves</label>
-    <p class="hint" id="apps-auto-hint"></p>
+  <div class="subnav" id="ap-nav">
+    <button type="button" data-sub="installed">Installed</button>
+    <button type="button" data-sub="available">Available</button>
   </div>
-  <div class="cards" id="apps"></div>
-  <h2 style="margin-top:8px">Available</h2>
-  <p class="hint" id="catalogue-hint">Apps from the ReToon app catalogue. The screen restarts after an app is
-  installed, updated or removed.</p>
-  <div class="cards" id="catalogue"></div>
+  <div class="ap-page" data-page="installed">
+    <p class="hint">Apps installed on this ReToon and their settings. To show an app on the screen, add an "App" card
+    to a page under Screen.</p>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="apps-auto"> Update apps by themselves</label>
+      <p class="hint" id="apps-auto-hint"></p>
+    </div>
+    <div class="cards" id="apps"></div>
+  </div>
+  <div class="ap-page" data-page="available" hidden>
+    <p class="hint" id="catalogue-hint">Apps from the ReToon app catalogue. The screen restarts after an app is
+    installed, updated or removed.</p>
+    <div class="cards" id="catalogue"></div>
+  </div>
 </section>
 
 <section id="tab-system" hidden>

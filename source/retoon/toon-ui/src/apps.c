@@ -126,8 +126,14 @@
  * Level 16: el.qr({text, w, x, y, align}) draws a QR code of a text (a WiFi
  * login "WIFI:T:WPA;S:<name>;P:<password>;;", a link): dark on white with a
  * quiet zone, w the whole square (standard 200). Up to 1024 bytes.
+ * Level 17: an app's own sounds: retoon.sound("name") and retoon.notify's
+ * sound play <the app's folder>/name.wav when the app has that file (PCM
+ * WAV, as toon-sound plays), before the user's sounds of the same name;
+ * retoon.model is "toon1" or "toon2" (the Toon 1's speaker is much louder
+ * than the Toon 2's buzzer, for example).
  */
 #include <ctype.h>
+#include <unistd.h>
 #include <curl/curl.h>
 #include <dirent.h>
 #include <math.h>
@@ -143,7 +149,7 @@
 #include "gif.h"
 #include "ui.h"
 
-#define APPS_API	16
+#define APPS_API	17
 #define APPS_DIR	"/mnt/data/toon-os/apps"
 #define APPS_CONF	CONFIG_DIR "/apps"
 #define MAX_APPS	16
@@ -3503,6 +3509,40 @@ static void note_done(void *user, const char *event, const char *button)
 	free(c);
 }
 
+/* the Toon this runs on, from the device tree */
+static const char *toon_model(void)
+{
+	static const char *m;
+	char buf[64] = "";
+	FILE *f;
+
+	if (!m) {
+		f = fopen("/proc/device-tree/model", "r");
+		if (f) {
+			if (!fgets(buf, sizeof(buf), f))
+				buf[0] = 0;
+			fclose(f);
+		}
+		m = strstr(buf, "Toon 1") ? "toon1" : "toon2";
+	}
+	return m;
+}
+
+/* An app's own sound (level 17): "name" is APPS_DIR/<id>/<name>.wav when
+   the app has that file, else the user's sounds as before */
+static const char *app_sound(struct app *a, const char *name, char *out, size_t len)
+{
+	const char *c;
+
+	if (!a || !name || !*name || strlen(name) > 40)
+		return name;
+	for (c = name; *c; c++)
+		if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_')
+			return name;
+	snprintf(out, len, APPS_DIR "/%s/%s.wav", a->id, name);
+	return access(out, R_OK) ? name : out;
+}
+
 static JSValue js_notify(JSContext *ctx, JSValueConst this, int argc, JSValueConst *argv)
 {
 	JSValue j;
@@ -3522,8 +3562,21 @@ static JSValue js_notify(JSContext *ctx, JSValueConst this, int argc, JSValueCon
 	c = calloc(1, sizeof(*c));
 	c->a = app_of(ctx);
 	c->fn = argc > 1 && JS_IsFunction(ctx, argv[1]) ? JS_DupValue(ctx, argv[1]) : JS_UNDEFINED;
+	/* the app's own sound (level 17) as a path notify.c knows */
+	char *own = NULL;
+	if (s) {
+		cJSON *m = cJSON_Parse(s), *snd = cJSON_GetObjectItemCaseSensitive(m, "sound");
+		char path[160];
+
+		if (cJSON_IsString(snd) && app_sound(c->a, snd->valuestring, path, sizeof(path)) == path) {
+			cJSON_ReplaceItemInObjectCaseSensitive(m, "sound", cJSON_CreateString(path));
+			own = cJSON_PrintUnformatted(m);
+		}
+		cJSON_Delete(m);
+	}
 	/* the callback frees c, also when the message is left out */
-	ok = s && notify_show(s, note_done, c);
+	ok = s && notify_show(own ? own : s, note_done, c);
+	free(own);
 	if (!ok) {
 		JS_FreeValue(ctx, c->fn);
 		free(c);
@@ -3745,8 +3798,11 @@ static JSValue js_sound(JSContext *ctx, JSValueConst this, int argc, JSValueCons
 
 	if (argc > 1 && JS_IsNumber(argv[1]))
 		JS_ToFloat64(ctx, &vol, argv[1]);
-	if (name)
-		notify_sound(name, (int)vol);
+	if (name) {
+		char path[160];
+
+		notify_sound(app_sound(app_of(ctx), name, path, sizeof(path)), (int)vol);
+	}
 	JS_FreeCString(ctx, name);
 	return JS_UNDEFINED;
 }
@@ -3892,6 +3948,8 @@ static void load_app(const char *dir)
 	JS_SetPropertyStr(a->ctx, info, "name", JS_NewString(a->ctx, a->name));
 	JS_SetPropertyStr(a->ctx, info, "version", JS_NewString(a->ctx, a->version));
 	JS_SetPropertyStr(a->ctx, rt, "app", info);
+	/* level 17: which Toon, "toon1" or "toon2" */
+	JS_SetPropertyStr(a->ctx, rt, "model", JS_NewString(a->ctx, toon_model()));
 	JS_SetPropertyStr(a->ctx, g, "retoon", rt);
 	console = JS_NewObject(a->ctx);
 	JS_SetPropertyStr(a->ctx, console, "log", JS_NewCFunction(a->ctx, js_log, "log", 1));

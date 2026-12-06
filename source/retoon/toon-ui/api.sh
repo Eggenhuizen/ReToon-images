@@ -681,6 +681,21 @@ JSON
 	ro
 	ok
 	;;
+"GET /ha/location")
+	# Home Assistant's home location (for a "location" app setting); {} without one
+	f=/tmp/toon-ha.$$
+	toon-ha ws '{"type":"get_config"}' > $f 2>/dev/null
+	la=$(grep -o '"latitude": *-\{0,1\}[0-9.]*' $f | head -n 1 | sed 's/.*: *//')
+	lo=$(grep -o '"longitude": *-\{0,1\}[0-9.]*' $f | head -n 1 | sed 's/.*: *//')
+	rm -f $f
+	reply "200 OK" "application/json"
+	if [ -n "$la" ] && [ -n "$lo" ] && [ "$la$lo" != 00 ]; then
+		printf '{"lat":%s,"lon":%s}\n' "$la" "$lo"
+	else
+		echo '{}'
+	fi
+	exit 0
+	;;
 "GET /ha/entities")
 	# what Home Assistant has, asked by the Toon so no token leaves it
 	/usr/bin/toon-ha entities > /tmp/toon-ha.$$

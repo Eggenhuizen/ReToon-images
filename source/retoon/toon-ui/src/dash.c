@@ -415,7 +415,9 @@ static void fmt_state(struct entity *e, const char *domain, char *out, size_t le
 		snprintf(out, len, unit ? "%s %s" : "%s", fmt_number(e, s, v), unit);
 		return;
 	}
-	if (!strcmp(domain, "binary_sensor") && dc) {
+	/* the Toon's own on/off readings (toon.boiler_fault) read like
+	   Home Assistant's binary sensors of the same class */
+	if ((!strcmp(domain, "binary_sensor") || !strcmp(domain, "toon")) && dc) {
 		bool on = !strcmp(s, "on");
 
 		if (!strcmp(dc, "door") || !strcmp(dc, "window") || !strcmp(dc, "opening") ||

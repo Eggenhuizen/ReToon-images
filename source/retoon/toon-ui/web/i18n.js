@@ -16,6 +16,18 @@ const NL = {
   'Saved. Time synchronisation restarted.': 'Opgeslagen. Tijdsynchronisatie herstart.',
   'Use an NTP hostname or IP address, without a port': 'Gebruik een NTP-hostnaam of IP-adres, zonder poortnummer',
 
+  // the "location" app setting
+  "Home Assistant's location": 'Locatie van Home Assistant', "This device's location": 'Locatie van dit apparaat',
+  "Home Assistant's home location": 'Thuislocatie van Home Assistant', 'A place chosen on the map': 'Plek gekozen op de kaart',
+  'No location yet: tap your home on the map.': 'Nog geen locatie: tik op de kaart op je huis.',
+  'Tap the map to choose another place.': 'Tik op de kaart om een andere plek te kiezen.',
+  'This browser does not give its location here: tap your home on the map.': 'Deze browser geeft hier zijn locatie niet: tik op de kaart op je huis.',
+  'Asking this device for its location…': 'Locatie van dit apparaat opvragen…',
+  'Location found (within about {0} m). Check it on the map, then save.': 'Locatie gevonden (tot op ongeveer {0} m). Controleer hem op de kaart en sla op.',
+  'The location was not allowed: tap your home on the map.': 'De locatie is niet toegestaan: tik op de kaart op je huis.',
+  'The location could not be found: tap your home on the map.': 'De locatie is niet gevonden: tik op de kaart op je huis.',
+  'The map could not be loaded': 'De kaart kon niet worden geladen',
+
   // header and tabs
   'Overview': 'Overzicht', 'Screen': 'Scherm', 'Thermostat': 'Thermostaat', 'Connections': 'Verbindingen',
   'Apps': 'Apps', 'System': 'Systeem', 'Undo changes': 'Wijzigingen ongedaan maken', 'Send to ReToon': 'Naar ReToon sturen',
@@ -286,7 +298,7 @@ const NL = {
   // apps
   'Apps installed on this ReToon and their settings. To show an app on the screen, add an "App" card to a page under Screen.':
     'Apps op deze ReToon en hun instellingen. Om een app op het scherm te tonen, zet je een kaart "App" op een pagina onder Scherm.',
-  'Available': 'Beschikbaar', 'Apps from the ReToon app catalogue. The screen restarts after an app is installed, updated or removed.':
+  'Installed': 'Geïnstalleerd', 'Available': 'Beschikbaar', 'Apps from the ReToon app catalogue. The screen restarts after an app is installed, updated or removed.':
     'Apps uit de ReToon-appcatalogus. Het scherm herstart nadat een app is geïnstalleerd, bijgewerkt of verwijderd.',
   'Installing…': 'Installeren…', 'Updating…': 'Bijwerken…', 'Removing…': 'Verwijderen…', '. The screen restarts.': '. Het scherm herstart.',
   'No apps are installed on this ReToon.': 'Er zijn geen apps geïnstalleerd op deze ReToon.', 'Needs a newer ReToon': 'Heeft een nieuwere ReToon nodig',

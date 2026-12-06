@@ -46,6 +46,7 @@
 #define EVENTS_TOPIC	"retoon/notify/event"
 #define SOUND_DIR	"/mnt/data/toon-os/sounds"
 #define SOUND_BIN	"/usr/bin/toon-sound"
+#define APP_SOUNDS	"/mnt/data/toon-os/apps/"	/* an app's own WAV (apps.c) */
 #define MAX_POPUPS	5
 #define MAX_BUTTONS	3
 #define BANNER_S	10	/* a banner's default time on the screen */
@@ -55,7 +56,7 @@
 enum { L_INFO, L_WARNING, L_ALERT };
 
 struct note {
-	char title[96], message[480], icon[64], tag[64], sound[48], camera[128];
+	char title[96], message[480], icon[64], tag[64], sound[160], camera[128];
 	char buttons[MAX_BUTTONS][32];
 	int nbuttons, level, timeout, volume;
 	bool popup;
@@ -107,6 +108,23 @@ static bool valid_name(const char *s)
 	return true;
 }
 
+/* an app's own sound as apps.c passes it: APP_SOUNDS<id>/<name>.wav */
+static bool app_sound(const char *s)
+{
+	size_t n = strlen(s);
+	int slash = 0;
+
+	if (strncmp(s, APP_SOUNDS, sizeof(APP_SOUNDS) - 1) || n < sizeof(APP_SOUNDS) + 5 ||
+	    strcmp(s + n - 4, ".wav") || strstr(s, ".."))
+		return false;
+	for (s += sizeof(APP_SOUNDS) - 1; *s && strcmp(s, ".wav"); s++)
+		if (*s == '/')
+			slash++;
+		else if (!isalnum((unsigned char)*s) && *s != '-' && *s != '_' && *s != '.')
+			return false;
+	return slash == 1;
+}
+
 /* toon-sound takes one sound at a time: one that comes while another plays
    is left out instead of piling up */
 void notify_sound(const char *name, int volume)
@@ -127,6 +145,11 @@ void notify_sound(const char *name, int volume)
 		argv[n++] = "beep";
 	} else if (!strcmp(name, "chime")) {
 		argv[n++] = "test";
+	} else if (app_sound(name)) {
+		if (access(name, R_OK))
+			return;
+		argv[n++] = "play";
+		argv[n++] = (char *)name;
 	} else if (valid_name(name)) {
 		snprintf(path, sizeof(path), SOUND_DIR "/%s.wav", name);
 		if (access(path, R_OK))

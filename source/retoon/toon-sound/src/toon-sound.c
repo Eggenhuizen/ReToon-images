@@ -10,7 +10,10 @@
  *                               30 on a Toon 1, 70 on a Toon 2: about the
  *                               same loudness)
  *
- * Toon 1: the TLV320AIC3111 codec through ALSA (aplay, 48 kHz).
+ * Toon 1: the TLV320AIC3111 codec through ALSA (aplay, 16 kHz). Its SSI has
+ * no DMA (imx-pcm-fiq: the CPU fills the FIFO in a FIQ), so the rate is the
+ * load: 48 kHz took all of the CPU and the screen stood still while a sound
+ * played; 16 kHz leaves about half, and is plenty for these sounds.
  * Toon 2: the buzzer, driven by the Cortex-M4 as a DAC (16 kHz, 8 bit): the
  * samples go into the M4's ring buffer in TCMU (see toon-m4's shared.h).
  * One sound at a time: a second call waits for the first.
@@ -276,7 +279,7 @@ int main(int argc, char **argv)
 		fclose(m);
 	}
 	toon1 = strstr(model, "Toon 1") != NULL;
-	out_rate = toon1 ? 48000 : 16000;
+	out_rate = 16000;	/* both: see above for the Toon 1 */
 	volume = conf_volume();
 	if (a + 1 < argc && !strcmp(argv[a], "-v")) {
 		volume = atoi(argv[a + 1]) / 100.0f;

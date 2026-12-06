@@ -167,3 +167,7 @@ button.ghost { background:none; color:var(--muted); }
 input[type=color] { display:block; width:56px; height:32px; padding:2px; cursor:pointer; }
 .swatches { margin:0 0 14px; } .swatches th { color:var(--muted); font-weight:normal; font-size:13px; text-align:left; padding:0 18px 6px 0; }
 .row-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+
+/* the "location" app setting: a map */
+.loc-map { height: 300px; border-radius: 8px; margin: 6px 0; background: #1b2230; }
+.loc-map .leaflet-control-attribution { font-size: 10px; }
