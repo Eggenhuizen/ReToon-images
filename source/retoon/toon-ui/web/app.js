@@ -863,7 +863,8 @@ function editCard(cards, index, at) {
             draw();
           };
           kids.push(el('label', { textContent: 'Buttons under the thermostat' }, bs));
-          if (own) kids.push(el('p', { className: 'hint', textContent: 'With the buttons comes the week program button. None: only the temperature, set with − and + (or from Home Assistant).' }));
+          if (c.style === 'classic') kids.push(el('p', { className: 'hint', textContent: 'Classic with None hides the buttons. The other elements stay in place.' }));
+          else if (own) kids.push(el('p', { className: 'hint', textContent: 'With the buttons comes the week program button. None: only the temperature, set with − and + (or from Home Assistant).' }));
           if (feat.type) kids.push(optionPicker(c, feat));
         }
       }

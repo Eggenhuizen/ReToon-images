@@ -1786,13 +1786,15 @@ static int classic_height(bool row, bool large)
 static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *entity, int w)
 {
 	struct card *c = new_card(cfg, entity);
+	cJSON *features = cJSON_GetObjectItemCaseSensitive(cfg, "features");
 	cJSON *f;
 	bool own = !strcmp(entity, "toon.thermostat");
 	bool with_row = thermostat_buttons(cfg, entity);
+	bool hide_controls = cJSON_IsArray(features) && !with_row;
 	int h = fit_h ? fit_h : ROW_H(5), bot = h - CL_BOTTOM, y, spare;
-	bool large = h >= classic_height(with_row, true);
+	bool large = h >= classic_height(with_row || hide_controls, true);
 	const lv_font_t *fb = large ? f_big : f_mid;
-	lv_obj_t *row, *b, *l;
+	lv_obj_t *row, *b;
 
 	c->classic = true;
 	c->root = panel(parent, w, h);
@@ -1821,6 +1823,9 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 		lv_obj_update_layout(c->btns);
 		bot -= CL_GAP;
 	}
+	/* An explicit None keeps the same room and font size as the full layout. */
+	if (hide_controls)
+		bot -= 2 * CL_BTN + 2 * CL_GAP;
 	bot -= CL_STEP;
 	c->steps = box(c->root, w - S(28), CL_STEP);
 	lv_obj_set_pos(c->steps, S(14), bot);
@@ -1832,6 +1837,8 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 		lv_obj_add_event_cb(b, on_step, LV_EVENT_CLICKED, c);
 		lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);	/* locked */
 	}
+	if (hide_controls)
+		lv_obj_add_flag(c->steps, LV_OBJ_FLAG_HIDDEN);
 	bot -= CL_GAP;
 
 	/* on top: what it is doing; ReToon's own has its week program button
@@ -1863,10 +1870,9 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(row, S(6), 0);
 	lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
-	l = text(row, f_head, C_TEXT, tr("Target"));
+	text(row, f_head, C_TEXT, tr("Target"));
 	c->target = text(row, f_head, C_TEXT, "–");
 	c->act_icon = text(row, i_small, C_MUTED, "");
-	(void)l;
 	y += CL_TARGET;
 
 	row = box(c->root, LV_SIZE_CONTENT, CL_INFO);
