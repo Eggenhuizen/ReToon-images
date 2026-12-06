@@ -15,6 +15,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <syslog.h>
 #include <unistd.h>
 #include <openssl/ssl.h>
 #include "ui.h"
@@ -37,6 +38,11 @@ static unsigned entity_bucket(const char *id)
 	return h & (ENTITY_BUCKETS - 1);
 }
 static struct bind *binds;
+
+/* the debug log (see dbg_check) */
+#define HA_DEBUG "/tmp/toon-ui-debug"
+static bool dbg;
+#define DBG(...) do { if (dbg) syslog(LOG_INFO, __VA_ARGS__); } while (0)
 static char extra[16][96];	/* wanted for the thermostat, not for a card */
 static int nextra;
 static char (*app_ids)[96];	/* wanted by apps (ent_want_apps) */
@@ -173,9 +179,15 @@ void ent_flush(void)
 	struct entity *e;
 	struct bind *b;
 
+	int n = 0;
+
 	for (b = binds; b; b = b->next)
-		if (b->e->dirty)
+		if (b->e->dirty) {
 			b->cb(b->user);
+			n++;
+		}
+	if (n)
+		DBG("ha: %d tiles redrawn", n);
 	for (e = entities; e; e = e->next) {
 		if (e->dirty)
 			e->gen++;
@@ -274,10 +286,56 @@ bool ha_http(char *base, size_t bn, char *resolve, size_t rn, bool *check)
 }
 const char *ha_status(void) { return status; }
 
+/* Debug log for a link that looks alive but shows nothing new: while the
+   file HA_DEBUG exists, what is sent and received goes to the system log
+   (/var/log/messages, "toon-ui:"). Checked every few seconds; a restart of
+   the Toon removes it. */
+static int sub_id = -1;
+static uint32_t t_dbg_check, t_last_event, n_events;
+
+static int ent_binds(struct entity *e)
+{
+	int n = 0;
+
+	for (struct bind *b = binds; b; b = b->next)
+		n += b->e == e;
+	return n;
+}
+
 static void say(const char *s)
 {
+	if (strcmp(status, s))
+		DBG("ha: status '%s' -> '%s'", status, s);
 	snprintf(status, sizeof(status), "%s", s);
 	set_status("ha", s);
+}
+
+static void dbg_check(uint32_t now)
+{
+	bool on;
+	int nb = 0, nw = 0;
+
+	if (now - t_dbg_check < 3000 && t_dbg_check)
+		return;
+	t_dbg_check = now;
+	on = !access(HA_DEBUG, F_OK);
+	if (on == dbg)
+		return;
+	if (on) {
+		openlog("toon-ui", 0, LOG_USER);
+		dbg = true;
+		for (struct bind *b = binds; b; b = b->next)
+			nb++;
+		for (struct entity *e = entities; e; e = e->next)
+			nw += e->wanted;
+		DBG("ha: debug on; status '%s', state %d, %d entities wanted, %d tile bindings, "
+		    "last receive %us ago, %u change events so far, last one %us ago",
+		    status, st, nw, nb, (unsigned)(now - t_rx) / 1000, (unsigned)n_events,
+		    t_last_event ? (unsigned)(now - t_last_event) / 1000 : 0);
+	} else {
+		DBG("ha: debug off");
+		dbg = false;
+	}
 }
 
 #define TX_MAX_BYTES (1024u * 1024u)
@@ -569,10 +627,11 @@ static void on_result(cJSON *m)
 
 static void subscribe(void)
 {
-	cJSON *o = cJSON_CreateObject(), *ids;
+	cJSON *o = cJSON_CreateObject(), *ids, *e_dbg;
 	struct entity *e;
 	int n = 0;
 
+	sub_id = next_id;
 	cJSON_AddNumberToObject(o, "id", next_id++);
 	cJSON_AddStringToObject(o, "type", "subscribe_entities");
 	ids = cJSON_AddArrayToObject(o, "entity_ids");
@@ -581,6 +640,10 @@ static void subscribe(void)
 			cJSON_AddItemToArray(ids, cJSON_CreateString(e->id));
 			n++;
 		}
+	DBG("ha: subscribe id %d, %d entities", sub_id, n);
+	if (dbg)
+		cJSON_ArrayForEach(e_dbg, ids)
+			DBG("ha:  subscribed %s (%d tiles)", e_dbg->valuestring, ent_binds(ent_get(e_dbg->valuestring)));
 	if (n)
 		send_json(o);
 	else
@@ -615,6 +678,22 @@ static void on_event(cJSON *ev)
 	cJSON *c = cJSON_GetObjectItemCaseSensitive(ev, "c");
 	cJSON *r = cJSON_GetObjectItemCaseSensitive(ev, "r"), *i, *k;
 
+	n_events++;
+	t_last_event = now_ms();
+	if (dbg) {
+		int na = cJSON_GetArraySize(a), nc = cJSON_GetArraySize(c), nr = cJSON_GetArraySize(r);
+
+		DBG("ha: event: %d full, %d changed, %d removed", na, nc, nr);
+		cJSON_ArrayForEach(i, c) {
+			cJSON *s = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(i, "+"), "s");
+			struct entity *e = ent_find(i->string);
+
+			DBG("ha:  changed %s state %s (was %s, %s, %d tiles)", i->string,
+			    cJSON_IsString(s) ? s->valuestring : "(same)",
+			    e && e->state ? e->state : "-", e ? (e->wanted ? "wanted" : "not wanted") : "unknown",
+			    e ? ent_binds(e) : 0);
+		}
+	}
 	cJSON_ArrayForEach(i, a)
 		apply_state(ent_get(i->string), i, true);
 	cJSON_ArrayForEach(i, c) {
@@ -641,8 +720,10 @@ static void on_message(const char *text, size_t len)
 	cJSON *m = cJSON_ParseWithLength(text, len), *t;
 	const char *type;
 
-	if (!m)
+	if (!m) {
+		DBG("ha: unreadable message, %u bytes: %.80s", (unsigned)len, text);
 		return;
+	}
 	t = cJSON_GetObjectItemCaseSensitive(m, "type");
 	type = cJSON_IsString(t) ? t->valuestring : "";
 	if (!strcmp(type, "auth_required")) {
@@ -661,7 +742,18 @@ static void on_message(const char *text, size_t len)
 	} else if (!strcmp(type, "event")) {
 		on_event(cJSON_GetObjectItemCaseSensitive(m, "event"));
 	} else if (!strcmp(type, "result")) {
+		if (dbg) {
+			cJSON *id = cJSON_GetObjectItemCaseSensitive(m, "id");
+			cJSON *em = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(m, "error"), "message");
+
+			DBG("ha: result id %d%s: %s%s%s", cJSON_IsNumber(id) ? id->valueint : -1,
+			    cJSON_IsNumber(id) && id->valueint == sub_id ? " (the subscription)" : "",
+			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "success")) ? "ok" : "failed",
+			    cJSON_IsString(em) ? ", " : "", cJSON_IsString(em) ? em->valuestring : "");
+		}
 		on_result(m);
+	} else if (strcmp(type, "pong")) {
+		DBG("ha: message type '%s', %u bytes", type, (unsigned)len);
 	}
 	cJSON_Delete(m);
 }
@@ -793,6 +885,7 @@ void ha_poll(void)
 	uint32_t now = now_ms();
 	struct pollfd pf;
 
+	dbg_check(now);
 	pending_expire(now);
 	if (st == H_IDLE) {
 		if ((int32_t)(now - t_retry) >= 0 && !job_run(token_cmd, on_token, NULL))
@@ -932,6 +1025,7 @@ void ha_poll(void)
 		cJSON *o = cJSON_CreateObject();
 
 		t_ping = now;
+		DBG("ha: ping id %d, last receive %us ago", next_id, (unsigned)(now - t_rx) / 1000);
 		cJSON_AddNumberToObject(o, "id", next_id++);
 		cJSON_AddStringToObject(o, "type", "ping");
 		send_json(o);
