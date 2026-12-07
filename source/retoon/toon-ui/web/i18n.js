@@ -135,7 +135,7 @@ const NL = {
   'Nothing found. You can also type an entity id.': 'Niets gevonden. Je kunt ook een entiteit-id typen.',
   'Card settings as Home Assistant writes them.': 'Kaartinstellingen zoals Home Assistant ze schrijft.', 'Kind of card': 'Soort kaart',
   'Shows': 'Toont', 'Name (empty = its own name)': 'Naam (leeg = de eigen naam)', 'Large dial (fills its section)': 'Grote draaiknop (vult de groep)',
-  'Small dial': 'Kleine draaiknop', 'Classic (no dial, presets two a row)': 'Klassiek (zonder draaiknop, standen twee per rij)', 'Classic with None hides the buttons. The other elements stay in place.': 'Klassiek met Geen verbergt de knoppen. De andere onderdelen blijven op hun plek.', 'Bar with a slider': 'Balk met schuif', 'One line with − and +': 'Eén regel met − en +', 'Style': 'Stijl', 'Digital': 'Digitaal', 'Analogue (hands)': 'Analoog (wijzers)', 'Seconds hand': 'Secondewijzer',
+  'Small dial': 'Kleine draaiknop', 'Classic (no dial, presets two a row)': 'Klassiek (zonder draaiknop, standen twee per rij)', 'Display only: hide all buttons': 'Alleen weergeven: alle knoppen verbergen', 'Bar with a slider': 'Balk met schuif', 'One line with − and +': 'Eén regel met − en +', 'Style': 'Stijl', 'Digital': 'Digitaal', 'Analogue (hands)': 'Analoog (wijzers)', 'Seconds hand': 'Secondewijzer',
   'Hands: colour': 'Wijzers: kleur', 'Hour marks: colour': 'Uurstreepjes: kleur', 'Minute marks: colour': 'Minuutstreepjes: kleur',
   'Dial: colour (the others follow it)': 'Wijzerplaat: kleur (de rest volgt deze)', 'Black background': 'Zwarte achtergrond',
   'Icon (empty = automatic)': 'Pictogram (leeg = automatisch)', 'Width': 'Breedte', 'Choose…': 'Kies…', 'No apps installed': 'Geen apps geïnstalleerd',

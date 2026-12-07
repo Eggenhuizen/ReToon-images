@@ -1790,9 +1790,9 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	cJSON *f;
 	bool own = !strcmp(entity, "toon.thermostat");
 	bool with_row = thermostat_buttons(cfg, entity);
-	bool hide_controls = cJSON_IsArray(features) && !with_row;
+	bool read_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cfg, "read_only"));
 	int h = fit_h ? fit_h : ROW_H(5), bot = h - CL_BOTTOM, y, spare;
-	bool large = h >= classic_height(with_row || hide_controls, true);
+	bool large = h >= classic_height(with_row, true);
 	const lv_font_t *fb = large ? f_big : f_mid;
 	lv_obj_t *row, *b;
 
@@ -1800,9 +1800,9 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	c->root = panel(parent, w, h);
 
 	/* from the bottom up: the buttons, then - and + */
-	if (with_row) {
+	if (with_row && !read_only) {
 		c->feature = "climate-hvac-modes";	/* card_update picks presets when there are */
-		cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(cfg, "features")) {
+		cJSON_ArrayForEach(f, features) {
 			const char *t = jstr(f, "type");
 
 			if (t && (!strcmp(t, "climate-hvac-modes") || !strcmp(t, "climate-preset-modes") ||
@@ -1823,8 +1823,8 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 		lv_obj_update_layout(c->btns);
 		bot -= CL_GAP;
 	}
-	/* An explicit None keeps the same room and font size as the full layout. */
-	if (hide_controls)
+	/* Reserve the same space when a configured button row is hidden. */
+	if (with_row && read_only)
 		bot -= 2 * CL_BTN + 2 * CL_GAP;
 	bot -= CL_STEP;
 	c->steps = box(c->root, w - S(28), CL_STEP);
@@ -1837,7 +1837,7 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 		lv_obj_add_event_cb(b, on_step, LV_EVENT_CLICKED, c);
 		lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);	/* locked */
 	}
-	if (hide_controls)
+	if (read_only)
 		lv_obj_add_flag(c->steps, LV_OBJ_FLAG_HIDDEN);
 	bot -= CL_GAP;
 
@@ -1848,7 +1848,7 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	lv_obj_set_size(c->action, w - 2 * S(62), lv_font_get_line_height(f_body));	/* clear of the button */
 	lv_obj_set_style_text_align(c->action, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_align(c->action, LV_ALIGN_TOP_MID, 0, CL_TOP);
-	if (own && with_row) {
+	if (own && with_row && !read_only) {
 		c->prog = small_button(c->root, mdi("mdi:calendar-clock", "P"), i_small);
 		lv_obj_set_size(c->prog, S(44), S(34));
 		lv_obj_set_style_radius(c->prog, LV_RADIUS_CIRCLE, 0);

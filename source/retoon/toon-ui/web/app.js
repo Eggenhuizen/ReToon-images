@@ -863,9 +863,14 @@ function editCard(cards, index, at) {
             draw();
           };
           kids.push(el('label', { textContent: 'Buttons under the thermostat' }, bs));
-          if (c.style === 'classic') kids.push(el('p', { className: 'hint', textContent: 'Classic with None hides the buttons. The other elements stay in place.' }));
-          else if (own) kids.push(el('p', { className: 'hint', textContent: 'With the buttons comes the week program button. None: only the temperature, set with − and + (or from Home Assistant).' }));
+          if (own) kids.push(el('p', { className: 'hint', textContent: 'With the buttons comes the week program button. None: only the temperature, set with − and + (or from Home Assistant).' }));
           if (feat.type) kids.push(optionPicker(c, feat));
+
+          if (c.style === 'classic') {
+            const ro = el('input', { type: 'checkbox', checked: c.read_only === true });
+            ro.onchange = () => { if (ro.checked) c.read_only = true; else delete c.read_only; };
+            kids.push(el('label', { className: 'check' }, ro, 'Display only: hide all buttons'));
+          }
         }
       }
       if (c.type === 'custom:toon-clock') {
