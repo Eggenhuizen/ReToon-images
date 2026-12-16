@@ -55,6 +55,7 @@ static lv_obj_t *views[MAX_VIEWS], *navbtn[MAX_VIEWS];
 static bool subview[MAX_VIEWS];
 /* a page without the navigation bar: the whole screen, like the dimmed page */
 static bool nobar[MAX_VIEWS];
+static lv_obj_t *dimpage;
 static cJSON *doc;
 static struct card *cards;
 static int nviews, cur, columns = 2, std_columns = 2;
@@ -2321,6 +2322,26 @@ static lv_obj_t *thermostat_row(lv_obj_t *parent, cJSON *cfg, const char *entity
 #define CL_GAP		S(8)
 #define CL_BOTTOM	S(12)
 
+/* A display-only copy on the dimmed grid can have an empty features
+   list. Use the matching home card for layout, never for input. */
+static cJSON *classic_home_card(cJSON *cfg, const char *entity)
+{
+	cJSON *home = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, "views"), 0);
+	cJSON *pos = cJSON_GetObjectItemCaseSensitive(cfg, "position"), *card;
+
+	if (cJSON_IsObject(pos)) {
+		cJSON_ArrayForEach(card, cJSON_GetObjectItemCaseSensitive(home, "cards")) {
+			const char *style = jstr(card, "style"), *ent = jstr(card, "entity");
+
+			if (is_type(card, "thermostat") && style && !strcmp(style, "classic") &&
+			    ent && !strcmp(ent, entity) &&
+			    cJSON_Compare(pos, cJSON_GetObjectItemCaseSensitive(card, "position"), true))
+				return card;
+		}
+	}
+	return cfg;
+}
+
 static int classic_height(bool row, bool large)
 {
 	return CL_TOP + CL_ACTION + lv_font_get_line_height(large ? f_big : f_mid) + CL_TARGET +
@@ -2333,8 +2354,9 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	cJSON *features = cJSON_GetObjectItemCaseSensitive(cfg, "features");
 	cJSON *f;
 	bool own = !strcmp(entity, "toon.thermostat");
-	bool with_row = thermostat_buttons(cfg, entity);
 	bool read_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cfg, "read_only"));
+	cJSON *layout = read_only && parent == dimpage ? classic_home_card(cfg, entity) : cfg;
+	bool with_row = thermostat_buttons(layout, entity);
 	int h = fit_h ? fit_h : ROW_H(5), bot = h - CL_BOTTOM, y, spare;
 	bool large = h >= classic_height(with_row, true);
 	const lv_font_t *fb = large ? f_big : f_mid;
@@ -2392,13 +2414,17 @@ static lv_obj_t *thermostat_classic(lv_obj_t *parent, cJSON *cfg, const char *en
 	lv_obj_set_size(c->action, w - 2 * S(62), lv_font_get_line_height(f_body));	/* clear of the button */
 	lv_obj_set_style_text_align(c->action, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_align(c->action, LV_ALIGN_TOP_MID, 0, CL_TOP);
-	if (own && with_row && !read_only) {
+	if (own && with_row) {
 		c->prog = small_button(c->root, mdi("mdi:calendar-clock", "P"), i_small);
 		lv_obj_set_size(c->prog, S(44), S(34));
 		lv_obj_set_style_radius(c->prog, LV_RADIUS_CIRCLE, 0);
 		lv_obj_align(c->prog, LV_ALIGN_TOP_RIGHT, -S(10), S(8));
-		lv_obj_set_ext_click_area(c->prog, S(6));
-		lv_obj_add_event_cb(c->prog, on_prog, LV_EVENT_CLICKED, c);
+		if (read_only) {
+			lv_obj_remove_flag(c->prog, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE);
+		} else {
+			lv_obj_set_ext_click_area(c->prog, S(6));
+			lv_obj_add_event_cb(c->prog, on_prog, LV_EVENT_CLICKED, c);
+		}
 	}
 
 	/* the room, the target and what comes next, in the middle of what is left */
@@ -3671,7 +3697,7 @@ static void pages_status(cJSON *list)
 
 /* the home page's own page for a dimmed screen ("dimmed" in the first
    view), and the layer over it that takes the touch that wakes it */
-static lv_obj_t *dimpage, *shield;
+static lv_obj_t *shield;
 static bool shield_down;
 
 /* the bar: not over the dimmed page, and not on a page without it */
@@ -4186,10 +4212,13 @@ void dash_load(void)
 	}
 	v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 0), "dimmed");
 	if (nviews && cJSON_IsObject(v)) {
-		/* the whole screen, without the bar: 8 rows, the margins
-		   above and below a little smaller to fit them */
+		/* Keep the home grid origin when dimming. Only the bottom
+		   margin absorbs the difference between the bar and row eight. */
 		dimpage = new_page(lv_obj_get_parent(content), SCREEN_H);
-		lv_obj_set_style_pad_ver(dimpage, LV_MAX(0, (SCREEN_H - ROW_H(DIM_ROWS)) / 2), 0);
+		int space = LV_MAX(0, SCREEN_H - ROW_H(DIM_ROWS));
+		int top = nobar[0] ? space / 2 : LV_MIN(S(14), space);
+		lv_obj_set_style_pad_top(dimpage, top, 0);
+		lv_obj_set_style_pad_bottom(dimpage, space - top, 0);
 		/* over the pages: covered where it has no cards */
 		lv_obj_set_style_bg_color(dimpage, lv_color_hex(C_BG), 0);
 		lv_obj_set_style_bg_opa(dimpage, LV_OPA_COVER, 0);
