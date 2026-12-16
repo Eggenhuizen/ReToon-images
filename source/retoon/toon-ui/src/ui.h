@@ -37,7 +37,6 @@ extern int screen_w, screen_h;
 #define SCREEN_H	screen_h
 #define S(px)		((int)(px) * screen_w / 1024)
 #define BAR_H		S(70)	/* the bar at the bottom: pages left, clock and status right */
-#define STATUS_W	S(252)
 
 enum ui_color {
 	UI_COLOR_BG,

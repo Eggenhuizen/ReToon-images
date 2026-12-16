@@ -1258,6 +1258,8 @@ async function loadSettings() {
   const theme = $('#f-theme');
   for (const [key, fallback] of Object.entries(themeDefaults)) theme.elements[key].value = s[key] || fallback; themeTimes();
   const hp = $('#f-home'); hp.home_auto.checked = s.home_auto !== '0'; hp.home_after.value = s.home_after || 10; hp.page_anim.checked = s.page_anim !== '0'; hp.nav_icons_only.checked = s.nav_icons_only === '1';
+  for (const key of ['nav_mqtt', 'nav_ha', 'nav_clock'])
+    hp.elements[key].checked = s[key] !== '0';
   settingsLoaded();
   /* after settingsLoaded, which puts the first placeholders back */
   mq.password.placeholder = s.mqtt_password_set ? '(unchanged)' : '';
@@ -2008,6 +2010,7 @@ const saveUi = async ev => {
     (ev.currentTarget.id === 'f-theme' ? $('#f-theme').elements[key].value : lastSettings[key]) || fallback]));
   try {
     await api('settings/ui', lines({ brightness: Math.min(100, Math.max(5, parseInt(f.brightness.value) || 80)), dim_after: parseInt(f.dim_after.value) || 0, dim_level: Math.min(100, Math.max(0, isNaN(parseInt(f.dim_level.value)) ? 10 : parseInt(f.dim_level.value))), dim_grey: f.dim_grey.checked ? 1 : 0, sleep_off: o.sleep_off.checked ? 1 : 0, off_from: o.off_from.value || '', off_to: o.off_to.value || '', home_auto: h.home_auto.checked ? 1 : 0, home_after: Math.min(3600, Math.max(3, parseInt(h.home_after.value) || 10)), page_anim: h.page_anim.checked ? 1 : 0, nav_icons_only: h.nav_icons_only.checked ? 1 : 0,
+      nav_mqtt: h.nav_mqtt.checked ? 1 : 0, nav_ha: h.nav_ha.checked ? 1 : 0, nav_clock: h.nav_clock.checked ? 1 : 0,
       ...theme,
       /* the old setting for every thermostat card (now per card): kept */
       ...(lastSettings.thermostat_buttons === '0' ? { thermostat_buttons: 0 } : {}) }));

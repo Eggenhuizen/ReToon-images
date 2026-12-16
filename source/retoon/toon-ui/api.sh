@@ -284,6 +284,9 @@ case "$REQUEST_METHOD $PATH_INFO" in
 "theme_night_bar":"$(esc "$(val $DIR/ui.conf theme_night_bar)")",
 "home_auto":"$(esc "$(val $DIR/ui.conf home_auto)")","home_after":"$(esc "$(val $DIR/ui.conf home_after)")",
 "nav_icons_only":"$(esc "$(val $DIR/ui.conf nav_icons_only)")",
+"nav_mqtt":"$(esc "$(val $DIR/ui.conf nav_mqtt)")",
+"nav_ha":"$(esc "$(val $DIR/ui.conf nav_ha)")",
+"nav_clock":"$(esc "$(val $DIR/ui.conf nav_clock)")",
 "page_anim":"$(esc "$(v=$(val $DIR/ui.conf page_anim); [ -n "$v" ] || { grep -q 'Toon 1' /proc/device-tree/model 2>/dev/null && v=0 || v=1; }; echo $v)")",
 "thermostat_buttons":"$(esc "$(val $DIR/ui.conf thermostat_buttons)")",
 "sleep_off":"$(esc "$(val $DIR/ui.conf sleep_off)")","off_from":"$(esc "$(val $DIR/ui.conf off_from)")",
@@ -293,7 +296,7 @@ JSON
 	rm -f $T
 	;;
 "POST /settings/ui")
-	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim nav_icons_only thermostat_buttons \
+	save_conf $DIR/ui.conf brightness dim_after dim_level dim_grey home_auto home_after page_anim nav_icons_only nav_mqtt nav_ha nav_clock thermostat_buttons \
 		theme_mode theme_day_from theme_night_from theme_day_bg theme_day_card theme_day_text theme_day_accent theme_night_bg theme_night_card theme_night_text theme_night_accent theme_day_bar theme_night_bar \
 		sleep_off off_from off_to
 	ok

@@ -59,6 +59,7 @@ const NL = {
   'Theme': 'Thema', 'Day': 'Dag', 'Night': 'Nacht', 'Automatic': 'Automatisch',
   'Day from': 'Dag vanaf', 'Night from': 'Nacht vanaf', 'Colours': 'Kleuren', 'Default colours': 'Standaardkleuren', 'Night is the dark look ReToon always had, Day a light one. Colours chosen for a single card stay as they are.': 'Nacht is de donkere weergave die ReToon altijd had, Dag een lichte. Kleuren die je voor een losse kaart kiest blijven zoals ze zijn.', 'Automatic follows the sun in Home Assistant; without Home Assistant it uses these times.': 'Automatisch volgt de zon in Home Assistant; zonder Home Assistant gebruikt hij deze tijden.', 
   'Background': 'Achtergrond', 'Card background': 'Kaartachtergrond', 'Text color': 'Tekstkleur', 'Accent color': 'Accentkleur',
+  'Secondary navigation': 'Secundaire navigatie',
   'Go back to the home page when the screen is not touched': 'Terug naar de startpagina als het scherm niet wordt aangeraakt', 'Go back after (seconds)': 'Terug na (seconden)', 'Show only icons in the navigation bar': 'Alleen pictogrammen in de navigatiebalk tonen', 'Slide the pages when swiping': "Pagina's laten schuiven bij vegen",
   'Presets and week program under the thermostat': 'Standen en weekprogramma onder de thermostaat',
   'Off: the thermostat shows only the dial, and the week program is switched off. Set the temperature on the dial or from Home Assistant.':
