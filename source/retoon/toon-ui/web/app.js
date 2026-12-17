@@ -68,9 +68,10 @@ let haSet = false;
 
 /* ---- talking to the Toon ------------------------------------------------ */
 
-async function api(path, body) {
+async function api(path, body, etag) {
   const opt = body === undefined ? {} :
     { method: 'POST', headers: { 'Content-Type': 'application/x-toon' }, body };
+  if (etag) opt.headers['If-Match'] = etag;
   const r = await fetch(`${API}/${path}`, opt);
   if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
   return r;
@@ -303,6 +304,13 @@ function move(arr, i, d) {
 const iconBtn = (txt, title, fn, cls = '') => el('button', { className: 'icon ' + cls, textContent: txt, title,
   onclick: ev => { ev.stopPropagation(); fn(); render(); dirty(); } });
 
+// Only the card picker includes native apps. The installer manages downloaded apps.
+const TEMPERATURE_APP = 'retoon-temperature';
+function cardApps() {
+  return [{ dir: TEMPERATURE_APP, manifest: { name: T('Temperature (built-in)'), tile: { height: 136 } } },
+    ...apps.filter(a => a.dir !== TEMPERATURE_APP)];
+}
+
 /* "retoon_card" on a card: what the Toon draws instead ({...}), or false:
    not on the Toon at all; Home Assistant ignores the key */
 const toonCard = c => c.retoon_card && typeof c.retoon_card === 'object' ? c.retoon_card : c;
@@ -315,7 +323,7 @@ function cardSummary(c) {
   if (t === 'custom:toon-clock') return ['Clock', c.style === 'analog' ? 'Analogue (hands)' : 'Clock'];
   if (ENERGY[t]) return [c.title || ENERGY[t], 'Energy · from Home Assistant'];
   if (t === 'custom:retoon-app') {
-    const a = apps.find(x => x.dir === c.app);
+    const a = cardApps().find(x => x.dir === c.app);
     return [a ? a.manifest.name || c.app : c.app || 'App', a ? 'App' : 'App · not installed'];
   }
   if (Array.isArray(c.entities) && /graph/.test(t))
@@ -381,7 +389,7 @@ function render() {
   const vl = $('#views');
   vl.replaceChildren(...dash.views.flatMap((v, i) => [el('li', { className: i === cur && !curDim ? 'on' : '', onclick: () => selectView(i) },
     el('span', { className: 't' }, el('span', { textContent: v.title || T`Page ${i + 1}`, translate: false }),
-      ...(v.subview && i ? [el('small', { textContent: T('from a card') })] : [])),
+      ...(i && (v.subview || v.secondary_nav) ? [el('small', { textContent: T(v.subview ? 'from a card' : 'Secondary navigation') })] : [])),
     iconBtn('↑', 'Move up', () => { move(dash.views, i, -1); if (cur === i) cur--; else if (cur === i - 1) cur++; }),
     iconBtn('↓', 'Move down', () => { move(dash.views, i, 1); if (cur === i) cur++; else if (cur === i + 1) cur--; }),
     iconBtn('✕', 'Remove this page', () => {
@@ -430,13 +438,20 @@ function render() {
       };
       return el('label', { className: 'check' }, cb, el('span', { textContent: 'Different page when the screen is dimmed' }));
     })()] : [(() => {
-      const cb = el('input', { type: 'checkbox', checked: !!v.subview });
-      cb.onchange = () => {
-        if (cb.checked) { v.subview = true; pagePath(v); } else delete v.subview;
+      const mode = v.subview ? 'card' : v.secondary_nav ? 'secondary' : 'main';
+      const select = el('select', { id: 'page-nav' },
+        [['main', 'Main navigation'], ['secondary', 'Secondary navigation · icon next to WiFi'], ['card', 'Only from a card']]
+          .map(([value, name]) => el('option', { value, textContent: T(name), selected: value === mode })));
+      select.onchange = () => {
+        delete v.secondary_nav;
+        delete v.subview;
+        if (select.value === 'secondary') v.secondary_nav = true;
+        if (select.value === 'card') { v.subview = true; pagePath(v); }
         dirty(); render();
+        $('#page-nav').focus();
       };
-      return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Not in the navigation bar, only opened from a card' })),
-        el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' }));
+      return el('div', {}, el('label', { textContent: 'Page navigation' }, select),
+        ...(v.subview ? [el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' })] : []));
     })()]), hideBarBox(v));
   }
 
@@ -480,7 +495,7 @@ function sizeRules(c) {
     if (st === 'dial') { auto = 6; min = [3, 4]; }
     else { auto = { compact: 3, bar: 2, classic: 5 }[st] || 1; min = [3, auto]; }
   } else if (t === 'custom:retoon-app') {
-    const a = apps.find(x => x.dir === c.app), tile = a && a.manifest.tile;
+    const a = cardApps().find(x => x.dir === c.app), tile = a && a.manifest.tile;
     auto = Math.max(1, Math.round(((c.height || (tile && tile.height) || 150) + 10) / 73));
   } else if (t === 'gauge') {
     /* the Toon rounds it up to whole rows: about 3 when half a section
@@ -921,16 +936,18 @@ function editCard(cards, index, at) {
         kids.push(el('label', { className: 'check' }, black, 'Black background'));
       }
       if (c.type === 'custom:retoon-app') {
-        const sel = el('select', {}, el('option', { value: '', textContent: apps.length ? 'Choose…' : 'No apps installed' }),
-          apps.map(a => el('option', { value: a.dir, textContent: a.manifest.name || a.dir, selected: c.app === a.dir })));
+        const sel = el('select', {}, el('option', { value: '', textContent: 'Choose…' }),
+          cardApps().map(a => el('option', { value: a.dir, textContent: a.manifest.name || a.dir, selected: c.app === a.dir })));
         sel.onchange = () => { if (sel.value) c.app = sel.value; else delete c.app; draw(); };
         kids.push(el('label', { textContent: 'App' }, sel));
+        if (c.app === TEMPERATURE_APP)
+          kids.push(el('p', { className: 'hint', textContent: 'On a separate page with only this card, Temperature opens directly. On Home or a shared page, tap the card.' }));
         /* settings of this card only, over the app's own (level 10) */
-        const cs = ((apps.find(a => a.dir === c.app) || {}).manifest || {}).cardSettings;
+        const cs = ((cardApps().find(a => a.dir === c.app) || {}).manifest || {}).cardSettings;
         if (Array.isArray(cs) && cs.length) {
           const own = c.settings && typeof c.settings === 'object' ? c.settings : {};
           cardInputs = {};
-          const app = apps.find(a => a.dir === c.app), appSet = (app.manifest.settings || []);
+          const app = cardApps().find(a => a.dir === c.app), appSet = (app.manifest.settings || []);
           kids.push(el('p', { className: 'hint', textContent: 'For this card only (the other settings are under Apps):' }),
             settingsForm(cs, s => s.key in own ? own[s.key] : s.default, cardInputs, k => k in (app.values || {}) ?
               app.values[k] : (appSet.find(s => s && s.key === k) || {}).default));
@@ -1478,7 +1495,7 @@ const thDefault = () => ({ sensors: ['toon'], presets: { comfort: 20, home: 18, 
   preheat: true, max_preheat: 180, modulation: true, max_rate: 3, heat_start: 30, onoff_period: 20, frost: 5, hot_water: hwDefault(),
   max_flow_mode: 'boiler', max_flow: 45, max_flow_curve: curveDefault(), outside_entity: '',
   presets_cool: { comfort: 23, home: 24, sleep: 25, away: 28 }, cooling: coolDefault() });
-let th = thDefault();
+let th = thDefault(), thBase = null, thSaving = false;
 
 /* a week of [time, value] steps, in place; value(step) makes the field for it */
 function weekEditor(week, blank, value) {
@@ -1779,39 +1796,77 @@ async function loadThState() {
     (s.flow && s.heat === '1' ? T` Flow temperature asked for now: ${Math.round(s.flow)} °C.` : '');
 }
 
+function thermostatSettings(saved) {
+  const th = { ...thDefault(), ...saved, presets: { ...thDefault().presets, ...(saved.presets || {}) } };
+  if (!Array.isArray(th.sensors) || !th.sensors.length) th.sensors = ['toon'];
+  if (!Array.isArray(th.program) || th.program.length !== 7) th.program = thDefault().program;
+  th.presets_cool = { ...thDefault().presets_cool, ...(saved.presets_cool || {}) };
+  th.cooling = { ...coolDefault(), ...(saved.cooling || {}) };
+  th.outside_entity = saved.outside_entity || th.cooling.outside_entity || '';
+  th.max_flow_curve = { ...curveDefault(), ...(saved.max_flow_curve || {}) };
+  th.hot_water = { ...hwDefault(), ...(saved.hot_water || {}) };
+  if (!Array.isArray(th.hot_water.program) || th.hot_water.program.length !== 7) th.hot_water.program = hwDefault().program;
+  return th;
+}
+
+/* The display saves immediately. Merge independent edits by preset and day,
+   and stop if two editors changed the same value in different ways. */
+function mergeThermostat(base, edits, current) {
+  function pick(before, local, remote) {
+    const b = JSON.stringify(before), l = JSON.stringify(local), r = JSON.stringify(remote);
+    if (r === b || l === r) return local;
+    if (l === b) return remote;
+    throw new Error(T('Not saved. These settings also changed on the Toon. Reload and check them before editing again.'));
+  }
+  const merged = { ...current, ...edits };
+  for (const key of Object.keys(merged)) {
+    if (key === 'presets' || key === 'program' || key === 'sensor_use') continue;
+    const value = pick(base[key], edits[key], current[key]);
+    if (value === undefined) delete merged[key]; else merged[key] = value;
+  }
+  if (current.sensor_use) merged.sensor_use = current.sensor_use; else delete merged.sensor_use;
+  merged.presets = { ...current.presets };
+  for (const key of Object.keys(PRESETS))
+    merged.presets[key] = pick(base.presets[key], edits.presets[key], current.presets[key]);
+  /* thRead sorts the rows, even when only another setting was edited. */
+  const sorted = rows => [...rows].sort((a, b) => a[0].localeCompare(b[0]));
+  merged.program = DAYS.map((_, d) => pick(sorted(base.program[d]), edits.program[d], sorted(current.program[d])));
+  return merged;
+}
+
 async function loadThermostat() {
   try {
-    const saved = await (await api('thermostat')).json();
-    th = { ...thDefault(), ...saved, presets: { ...thDefault().presets, ...(saved.presets || {}) } };
-    if (!Array.isArray(th.sensors) || !th.sensors.length) th.sensors = ['toon'];
-    if (!Array.isArray(th.program) || th.program.length !== 7) th.program = thDefault().program;
-    th.presets_cool = { ...thDefault().presets_cool, ...(saved.presets_cool || {}) };
-    th.cooling = { ...coolDefault(), ...(saved.cooling || {}) };
-    th.outside_entity = saved.outside_entity || th.cooling.outside_entity || '';
-    th.max_flow_curve = { ...curveDefault(), ...(saved.max_flow_curve || {}) };
-    th.hot_water = { ...hwDefault(), ...(saved.hot_water || {}) };
-    if (!Array.isArray(th.hot_water.program) || th.hot_water.program.length !== 7) th.hot_water.program = hwDefault().program;
-  } catch (e) { th = thDefault(); }
+    th = thermostatSettings(await (await api('thermostat')).json());
+    thBase = JSON.parse(JSON.stringify(th));
+  } catch (e) { th = thDefault(); thBase = null; fail(e); }
   drawThermostat();
   loadThState();
   loadEsp();
 }
 $('#th-save').onclick = async () => {
-  thRead();
+  if (thSaving) return;
+  if (!thBase) return fail(new Error(T('Settings could not be loaded. Reload before saving.')));
+  thSaving = true;
+  $('#th-save').disabled = true;
   try {
-    /* the sensor in use is chosen in Home Assistant: keep its latest choice */
-    try {
-      const cur = await (await api('thermostat')).json();
-      if (cur.sensor_use) th.sensor_use = cur.sensor_use; else delete th.sensor_use;
-    } catch (e) { /* saved as it was loaded */ }
-    await api('thermostat', JSON.stringify(th));
+    const res = await api('thermostat');
+    const current = thermostatSettings(await res.json());
+    thRead();
+    const merged = mergeThermostat(thBase, th, current);
+    const body = JSON.stringify(merged);
+    await api('thermostat', body, res.headers.get('ETag'));
+    thBase = JSON.parse(body);
+    th = merged;
     say('Saved', 'ok');
     $('#th-save').disabled = true;
     $('#th-dirty').textContent = '';
     drawThermostat();
     setTimeout(loadThState, 2000);	/* a new sensor correction counts within a second */
     setTimeout(loadThState, 12000);
-  } catch (e) { fail(e); }
+  } catch (e) {
+    $('#th-save').disabled = false;
+    fail(e);
+  } finally { thSaving = false; }
 };
 $('#th-hvac').onchange = async ev => {
   try { await api('thermostat/cmd', `hvac ${ev.target.checked ? 'heat' : 'off'}\n`); setTimeout(loadThState, 1500); } catch (e) { fail(e); }
@@ -1887,10 +1942,11 @@ function viaShow() {
 /* wired or external: saved at once in the thermostat settings as they were
    saved (not with other changes on the page) */
 async function setConnection(conn) {
-  const cur = await (await api('thermostat')).json();
+  const res = await api('thermostat');
+  const cur = await res.json();
   cur.connection = conn;
   cur.external = conn === 'external';
-  await api('thermostat', JSON.stringify(cur));
+  await api('thermostat', JSON.stringify(cur), res.headers.get('ETag'));
   th.connection = conn;
   th.external = cur.external;
   $('#th-external').checked = th.external;

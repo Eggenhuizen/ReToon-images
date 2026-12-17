@@ -1,5 +1,5 @@
 # toon-ui: built by Buildroot (package/toon-ui/toon-ui.mk)
-OBJS = main.o util.o i18n.o ha.o local.o dash.o wifi.o mqtt.o rescue.o apps.o touchcal.o notify.o graph.o bus.o energy.o gif.o tapsound.o
+OBJS = main.o util.o i18n.o ha.o local.o dash.o temperature.o wifi.o mqtt.o rescue.o apps.o touchcal.o notify.o graph.o bus.o energy.o gif.o tapsound.o
 CFLAGS += -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE
 
 # STATIC=toon-splash-static: also the static splash (the Toon 1 boot manager)
@@ -23,3 +23,4 @@ toon-ui: $(OBJS)
 
 $(OBJS): ui.h
 apps.o gif.o: gif.h
+dash.o temperature.o: dashboard.h

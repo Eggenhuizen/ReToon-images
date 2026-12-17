@@ -716,7 +716,8 @@ apply:
 		}
 	}
 	/* untouched for a while: back to the home page (once, it then is) */
-	if (home_after > 0 && idle > (uint32_t)home_after * 1000 && dash_current() != 0)
+	if (home_after > 0 && idle > (uint32_t)home_after * 1000 && dash_current() != 0 &&
+	    !temperature_editing())
 		dash_show(0);
 	/* a touch wakes the screen; switched off by someone else, only a touch
 	   after that (also with dimming off) */

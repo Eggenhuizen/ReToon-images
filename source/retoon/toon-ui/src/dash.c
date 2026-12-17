@@ -11,6 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ui.h"
+#include "dashboard.h"
 
 /* pages on the screen (all built at the start); the web editor stops at the
    same number (MAX_VIEWS in app.js) */
@@ -49,10 +50,11 @@ struct card {
 };
 
 static lv_obj_t *bar, *nav, *content, *clock_lbl, *wifi_icon, *ha_icon, *mqtt_icon;
+static lv_obj_t *secondary, *nav_ha, *nav_mqtt;
 static lv_obj_t *views[MAX_VIEWS], *navbtn[MAX_VIEWS];
 /* "subview": true, as in Home Assistant: not in the navigation bar, opened
    from a card (tap_action navigate), and skipped by a swipe */
-static bool subview[MAX_VIEWS];
+static bool subview[MAX_VIEWS], temperature_page[MAX_VIEWS];
 /* a page without the navigation bar: the whole screen, like the dimmed page */
 static bool nobar[MAX_VIEWS];
 static cJSON *doc;
@@ -110,16 +112,6 @@ static const char *jstr(cJSON *o, const char *key)
 	return cJSON_IsString(v) && v->valuestring[0] ? v->valuestring : NULL;
 }
 
-static lv_obj_t *box(lv_obj_t *parent, int w, int h)
-{
-	lv_obj_t *o = lv_obj_create(parent);
-
-	lv_obj_remove_style_all(o);
-	lv_obj_set_size(o, w, h);
-	lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-	return o;
-}
-
 static lv_obj_t *panel(lv_obj_t *parent, int w, int h)
 {
 	lv_obj_t *o = box(parent, w, h);
@@ -128,16 +120,6 @@ static lv_obj_t *panel(lv_obj_t *parent, int w, int h)
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(o, S(14), 0);
 	return o;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *s)
-{
-	lv_obj_t *l = lv_label_create(parent);
-
-	lv_label_set_text(l, s ? s : "");	/* first: the default text has letters icon fonts lack */
-	lv_obj_set_style_text_font(l, font, 0);
-	lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-	return l;
 }
 
 static void set_text(lv_obj_t *l, const char *s)
@@ -573,7 +555,6 @@ static bool ask_first(struct card *c, cJSON *ta, const char *domain, const char 
 #define GROUP_MAX	48
 #define GROUP_IDLE_MS	60000	/* closes after a minute without a touch */
 
-static lv_obj_t *small_button(lv_obj_t *parent, const char *label, const lv_font_t *font);
 
 static struct {
 	lv_obj_t *win, *icon, *name, *state, *list;
@@ -953,7 +934,6 @@ static bool toon_hidden(cJSON *cfg)
 
 /* ---- alarm panels ------------------------------------------------------ */
 
-static lv_obj_t *small_button(lv_obj_t *parent, const char *label, const lv_font_t *font);
 static bool is_type(cJSON *cfg, const char *t);
 
 /*
@@ -1350,21 +1330,6 @@ static void on_arc(lv_event_t *ev)
 }
 
 /* ---- card parts -------------------------------------------------------- */
-
-static lv_obj_t *small_button(lv_obj_t *parent, const char *label, const lv_font_t *font)
-{
-	lv_obj_t *b = lv_button_create(parent);
-	lv_obj_t *l = text(b, font, C_TEXT, label);
-
-	lv_obj_set_style_bg_color(b, lv_color_hex(C_CARD_HI), 0);
-	lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_STATE_CHECKED);
-	lv_obj_set_style_shadow_width(b, 0, 0);
-	lv_obj_set_style_radius(b, S(10), 0);
-	lv_obj_set_style_pad_all(b, 0, 0);
-	lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-	lv_obj_center(l);
-	return b;
-}
 
 /* A row of buttons, one per option; rebuilt only when the options change. */
 /* Home Assistant's "none" preset (no preset) gets no button of its own:
@@ -3690,7 +3655,12 @@ void dash_show(int view)
 	if (!nviews)
 		return;
 	slide_stop();
+	int previous = cur;
 	cur = (view + nviews) % nviews;
+	if (temperature_page[cur])
+		temperature_open(previous >= nviews || temperature_page[previous] ? 0 : previous);
+	else
+		temperature_dismiss();
 	for (int i = 0; i < nviews; i++) {
 		if (i == cur)
 			lv_obj_remove_flag(views[i], LV_OBJ_FLAG_HIDDEN);
@@ -3756,14 +3726,14 @@ static void dash_slide(int dir)
 	int old = cur, to = cur;
 
 	slide_stop();
-	/* the next page in the bar: a subview is only opened from a card */
+	/* Open full-screen editors explicitly so they do not interrupt swiping. */
 	for (int k = 0; k < nviews; k++) {
 		to = (to + dir + nviews) % nviews;
-		if (!subview[to])
+		if (!subview[to] && !temperature_page[to])
 			break;
 	}
 	dash_show(to);
-	if (!page_anim || cur == old)
+	if (!page_anim || cur == old || temperature_page[cur] || temperature_page[old])
 		return;
 	slide_old = views[old];
 	lv_obj_remove_flag(slide_old, LV_OBJ_FLAG_HIDDEN);
@@ -3779,7 +3749,8 @@ static void on_shield(lv_event_t *ev)
 	if (lv_event_get_code(ev) == LV_EVENT_PRESSED) {
 		shield_down = true;
 		dash_dim(false);
-		dash_show(0);
+		if (!temperature_editing())
+			dash_show(0);
 	} else {
 		shield_down = false;
 		lv_obj_delete_async(shield);
@@ -3789,6 +3760,7 @@ static void on_shield(lv_event_t *ev)
 
 bool dash_dim(bool on)
 {
+	temperature_dim(on && dimpage);
 	if (on)
 		group_close();	/* not left open on the dimmed screen */
 	if (!on) {
@@ -3844,7 +3816,7 @@ static void on_gesture(lv_event_t *ev)
 	dash_slide(dir == LV_DIR_LEFT ? 1 : -1);
 }
 
-static cJSON *read_json(const char *path)
+cJSON *dash_read_json(const char *path)
 {
 	FILE *f = fopen(path, "r");
 	char *buf;
@@ -3853,11 +3825,16 @@ static cJSON *read_json(const char *path)
 
 	if (!f)
 		return NULL;
-	fseek(f, 0, SEEK_END);
-	n = ftell(f);
-	rewind(f);
+	if (fseek(f, 0, SEEK_END) || (n = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) {
+		fclose(f);
+		return NULL;
+	}
 	buf = malloc(n + 1);
-	n = fread(buf, 1, n, f);
+	if (!buf || fread(buf, 1, n, f) != (size_t)n) {
+		free(buf);
+		fclose(f);
+		return NULL;
+	}
 	buf[n] = 0;
 	fclose(f);
 	j = cJSON_Parse(buf);
@@ -4043,6 +4020,22 @@ static void theme_sun_changed(void *user)
 	(void)user;
 }
 
+static void layout_navigation(int count)
+{
+	int width = LV_MIN(count, 5) * S(54);
+
+	lv_obj_set_style_text_color(clock_lbl, lv_color_hex(C_TEXT), 0);
+	if (count)
+		lv_obj_remove_flag(secondary, LV_OBJ_FLAG_HIDDEN);
+	else
+		lv_obj_add_flag(secondary, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_set_width(secondary, width);
+	lv_obj_align(secondary, LV_ALIGN_RIGHT_MID, -S(136), 0);
+	lv_obj_align(nav_ha, LV_ALIGN_RIGHT_MID, -S(136) - width, 0);
+	lv_obj_align(nav_mqtt, LV_ALIGN_RIGHT_MID, -S(188) - width, 0);
+	lv_obj_set_width(nav, SCREEN_W - STATUS_W - width);
+}
+
 void dash_load(void)
 {
 	cJSON *v, *list;
@@ -4057,7 +4050,6 @@ void dash_load(void)
 	theme_apply();
 	lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(C_BG), 0);
 	lv_obj_set_style_bg_color(bar, lv_color_hex(C_SIDEBAR), 0);
-	lv_obj_set_style_text_color(clock_lbl, lv_color_hex(C_TEXT), 0);
 	while (cards) {
 		struct card *c = cards;
 
@@ -4085,6 +4077,7 @@ void dash_load(void)
 		if (nobar[i])
 			lv_obj_delete(views[i]);	/* on the screen, not the content */
 	lv_obj_clean(nav);
+	lv_obj_clean(secondary);
 	cJSON_Delete(doc);
 	nviews = 0;
 	std_pages = false;
@@ -4095,17 +4088,18 @@ void dash_load(void)
 		std_columns = LV_CLAMP(1, atoi(buf), 4);
 	/* page names under the navigation icons, unless switched off */
 	bool icons_only = !file_value(UI_CONF, "nav_icons_only", buf, sizeof(buf)) && !strcmp(buf, "1");
+	int secondary_count = 0;
 	/* too slow on a Toon 1 to look smooth, so off there unless chosen */
 	if (file_value(UI_CONF, "page_anim", buf, sizeof(buf)))
 		page_anim = !is_toon1();
 	else
 		page_anim = atoi(buf) != 0;
 	th_buttons = file_value(UI_CONF, "thermostat_buttons", buf, sizeof(buf)) || atoi(buf) != 0;
-	doc = read_json(DASHBOARD_FILE);
+	doc = dash_read_json(DASHBOARD_FILE);
 	list = cJSON_GetObjectItemCaseSensitive(doc, "views");
 	if (!cJSON_IsArray(list) || !cJSON_GetArraySize(list)) {
 		cJSON_Delete(doc);
-		doc = read_json(DEFAULT_DASHBOARD);
+		doc = dash_read_json(DEFAULT_DASHBOARD);
 		list = cJSON_GetObjectItemCaseSensitive(doc, "views");
 		std_pages = true;
 		hw_seen = !access(HW_FLAG, F_OK);
@@ -4134,8 +4128,14 @@ void dash_load(void)
 			fprintf(stderr, "dash: more than %d pages, the rest is left out\n", MAX_VIEWS);
 			break;
 		}
-		b = lv_button_create(nav);
-		lv_obj_set_size(b, S(icons_only ? 64 : 96), BAR_H - S(8));
+		subview[nviews] = nviews && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "subview"));
+		bool right = nviews && !subview[nviews] &&
+			     cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "secondary_nav"));
+
+		if (right)
+			secondary_count++;
+		b = lv_button_create(right ? secondary : nav);
+		lv_obj_set_size(b, right ? S(54) : S(icons_only ? 64 : 96), BAR_H - S(8));
 		lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_STATE_CHECKED);
 		lv_obj_set_style_bg_opa(b, 60, LV_STATE_CHECKED);
@@ -4145,9 +4145,9 @@ void dash_load(void)
 		lv_obj_add_event_cb(b, on_nav, LV_EVENT_CLICKED, (void *)(intptr_t)nviews);
 		/* down to the screen edge: a tap on the name often comes in below
 		   the panel's range and ends up on the bottom row (#34) */
-		lv_obj_set_ext_click_area(b, S(5));
+		lv_obj_set_ext_click_area(b, right ? 0 : S(5));
 		l = text(b, i_mid, C_TEXT, mdi(icon, "mdi:view-dashboard"));
-		if (icons_only) {
+		if (right || icons_only) {
 			lv_obj_center(l);
 		} else {
 			lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
@@ -4158,10 +4158,16 @@ void dash_load(void)
 			lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
 		}
 		navbtn[nviews] = b;
-		subview[nviews] = nviews && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "subview"));
 		if (subview[nviews])
 			lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
 
+		/* A dedicated app page opens immediately. On a shared page the
+		   same app is a normal tile that opens on tap. */
+		cJSON *items = cJSON_GetObjectItemCaseSensitive(v, "cards");
+		cJSON *only = cJSON_IsArray(items) && cJSON_GetArraySize(items) == 1 ?
+			cJSON_GetArrayItem(items, 0) : NULL;
+		temperature_page[nviews] = nviews > 0 && only && !toon_hidden(only) &&
+			temperature_card(toon_cfg(only));
 		nobar[nviews] = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "hide_bar"));
 		if (nobar[nviews]) {
 			/* the whole screen, over the bar: 8 rows, as the dimmed page */
@@ -4207,6 +4213,7 @@ void dash_load(void)
 		recording = false;
 		page_rows = FIT_ROWS;
 	}
+	layout_navigation(secondary_count);
 	pages_status(list);
 	dash_show(keep < nviews ? keep : 0);
 	if (was_dimmed)
@@ -4306,7 +4313,7 @@ void dash_init(lv_obj_t *parent)
 	lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
 
 	/* the pages, left; more than fit can be dragged sideways */
-	nav = box(bar, SCREEN_W - STATUS_W, BAR_H);
+	nav = box(bar, SCREEN_W, BAR_H);
 	lv_obj_add_flag(nav, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_set_scroll_dir(nav, LV_DIR_HOR);
 	lv_obj_set_scrollbar_mode(nav, LV_SCROLLBAR_MODE_OFF);
@@ -4315,9 +4322,13 @@ void dash_init(lv_obj_t *parent)
 	lv_obj_set_style_pad_left(nav, S(8), 0);
 	lv_obj_set_style_pad_column(nav, S(4), 0);
 
-	/* status, right; from the corner: clock, WiFi, Home Assistant, MQTT */
-	clock_lbl = text(bar, f_head, C_TEXT, "--:--");
-	lv_obj_align(clock_lbl, LV_ALIGN_RIGHT_MID, -S(16), 0);
+	/* Secondary pages have their own scroll area next to WiFi. */
+	secondary = box(bar, S(54), BAR_H);
+	lv_obj_add_flag(secondary, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_set_scroll_dir(secondary, LV_DIR_HOR);
+	lv_obj_set_scrollbar_mode(secondary, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_set_flex_flow(secondary, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(secondary, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
 	b = box(bar, S(50), BAR_H);
 	lv_obj_align(b, LV_ALIGN_RIGHT_MID, -S(86), 0);
@@ -4326,16 +4337,17 @@ void dash_init(lv_obj_t *parent)
 	wifi_icon = text(b, i_mid, C_MUTED, mdi("mdi:wifi-strength-4", "w"));
 	lv_obj_center(wifi_icon);
 
-	b = box(bar, S(50), BAR_H);
-	lv_obj_align(b, LV_ALIGN_RIGHT_MID, -S(136), 0);
+	clock_lbl = text(bar, f_head, C_TEXT, "--:--");
+	lv_obj_align(clock_lbl, LV_ALIGN_RIGHT_MID, -S(16), 0);
+
+	b = nav_ha = box(bar, S(50), BAR_H);
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(b, on_info, LV_EVENT_CLICKED, NULL);
 	ha_icon = text(b, i_mid, C_MUTED, mdi("mdi:home-assistant", "h"));
 	lv_obj_center(ha_icon);
 
 	/* MQTT has no icon of its own that is not mistaken for WiFi: a word */
-	b = box(bar, S(60), BAR_H);
-	lv_obj_align(b, LV_ALIGN_RIGHT_MID, -S(188), 0);
+	b = nav_mqtt = box(bar, S(60), BAR_H);
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(b, on_info, LV_EVENT_CLICKED, NULL);
 	mqtt_icon = text(b, f_small, C_MUTED, "MQTT");

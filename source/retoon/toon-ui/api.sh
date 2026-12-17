@@ -721,19 +721,34 @@ JSON
 	/usr/bin/toon-ha ws "$cmd" > /tmp/toon-ha.$$
 	ha_reply '{'
 	;;
-"GET /thermostat")
-	reply "200 OK" "application/json"
-	if [ -s $DIR/thermostat.json ]; then cat $DIR/thermostat.json; else echo '{}'; fi
-	;;
-"POST /thermostat")
-	# sensors, presets, week program, smart options: read by toon-boilerd
-	# (and by toon-ui for the sensors) when the file changes
-	tmp=/tmp/toon-th.$$
-	body > $tmp
-	head -c 1 $tmp | grep -q '{' && grep -q '"presets"' $tmp || { rm -f $tmp; fail "Not thermostat settings"; }
+"GET /thermostat"|"POST /thermostat")
+	# The screen can change the file between the browser's read and write.
+	# Snapshot GET so its strong ETag always describes the exact response.
+	tmp=$(mktemp /tmp/toon-th.XXXXXX) || fail "Cannot read the settings" "500 Internal Server Error"
+	trap 'rm -f "$tmp" "$BUS"' EXIT
+	file=$DIR/thermostat.json
+	snapshot() { if [ -s "$file" ]; then cat "$file"; else echo '{}'; fi; }
+	if [ "$REQUEST_METHOD" = GET ]; then
+		snapshot > "$tmp" || fail "Cannot read the settings" "500 Internal Server Error"
+		hash=$(sha256sum "$tmp") || fail "Cannot read the settings" "500 Internal Server Error"
+		printf 'ETag: "%s"\r\n' "${hash%% *}"
+		reply "200 OK" "application/json"
+		cat "$tmp"
+		exit 0
+	fi
+	body > "$tmp" || fail "Cannot read the settings" "500 Internal Server Error"
+	head -c 1 "$tmp" | grep -q '{' && grep -q '"presets"' "$tmp" || fail "Not thermostat settings"
+	# Share the screen editor's lock. Older clients without If-Match still work.
+	exec 9>>/run/toon/thermostat-write.lock
+	flock -n 9 || fail "The thermostat settings just changed. Try saving again." "409 Conflict"
+	if [ -n "$HTTP_IF_MATCH" ]; then
+		hash=$(snapshot | sha256sum) || fail "Cannot read the settings" "500 Internal Server Error"
+		[ "$HTTP_IF_MATCH" = "\"${hash%% *}\"" ] || fail "The thermostat settings just changed. Try saving again." "412 Precondition Failed"
+	fi
 	rw || fail "Cannot write the settings" "500 Internal Server Error"
-	cp $tmp $DIR/thermostat.json.new && mv $DIR/thermostat.json.new $DIR/thermostat.json
-	rm -f $tmp
+	if ! atomic_save "$tmp" "$file"; then
+		ro; fail "Cannot write the settings" "500 Internal Server Error"
+	fi
 	ro
 	ok
 	;;

@@ -1522,6 +1522,7 @@ static void screen_close(lv_event_t *ev)
 
 void apps_close(void)
 {
+	temperature_close();
 	screen_close(NULL);
 }
 
@@ -1615,6 +1616,9 @@ static struct app *find_app(const char *id)
 
 lv_obj_t *apps_card(lv_obj_t *parent, cJSON *cfg, int w)
 {
+	if (temperature_card(cfg))
+		return temperature_tile(parent, w);
+
 	cJSON *app = cJSON_GetObjectItemCaseSensitive(cfg, "app");
 	cJSON *hj = cJSON_GetObjectItemCaseSensitive(cfg, "height");
 	struct app *a = find_app(cJSON_IsString(app) ? app->valuestring : NULL);
