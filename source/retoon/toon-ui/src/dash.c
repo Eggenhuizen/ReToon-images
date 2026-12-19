@@ -53,6 +53,7 @@ static lv_obj_t *views[MAX_VIEWS], *navbtn[MAX_VIEWS];
 /* "subview": true, as in Home Assistant: not in the navigation bar, opened
    from a card (tap_action navigate), and skipped by a swipe */
 static bool subview[MAX_VIEWS];
+static lv_obj_t *secondary;
 /* a page without the navigation bar: the whole screen, like the dimmed page */
 static bool nobar[MAX_VIEWS];
 static lv_obj_t *dimpage;
@@ -3858,6 +3859,21 @@ int dash_current(void)
 	return nviews ? cur : 0;
 }
 
+/* Insert the shortcuts immediately left of WiFi. Read the base geometry
+   each time so repeated reloads never accumulate an offset. */
+static void layout_shortcuts(int count)
+{
+	lv_obj_t *wifi = lv_obj_get_parent(wifi_icon);
+	int edge = lv_obj_get_style_x(wifi, 0) - lv_obj_get_style_width(wifi, 0);
+	int width = LV_MIN(count, 5) * S(54);
+
+	lv_obj_set_width(secondary, width);
+	lv_obj_align(secondary, LV_ALIGN_RIGHT_MID, edge, 0);
+	lv_obj_set_style_translate_x(lv_obj_get_parent(ha_icon), -width, 0);
+	lv_obj_set_style_translate_x(lv_obj_get_parent(mqtt_icon), -width, 0);
+	lv_obj_set_style_max_width(nav, lv_obj_get_style_width(nav, 0) - width, 0);
+}
+
 static void on_nav(lv_event_t *ev)
 {
 	dash_show((intptr_t)lv_event_get_user_data(ev));
@@ -4118,6 +4134,7 @@ void dash_load(void)
 		if (nobar[i])
 			lv_obj_delete(views[i]);	/* on the screen, not the content */
 	lv_obj_clean(nav);
+	lv_obj_clean(secondary);
 	cJSON_Delete(doc);
 	nviews = 0;
 	std_pages = false;
@@ -4128,6 +4145,7 @@ void dash_load(void)
 		std_columns = LV_CLAMP(1, atoi(buf), 4);
 	/* page names under the navigation icons, unless switched off */
 	bool icons_only = !file_value(UI_CONF, "nav_icons_only", buf, sizeof(buf)) && !strcmp(buf, "1");
+	int secondary_count = 0;
 	/* too slow on a Toon 1 to look smooth, so off there unless chosen */
 	if (file_value(UI_CONF, "page_anim", buf, sizeof(buf)))
 		page_anim = !is_toon1();
@@ -4167,8 +4185,14 @@ void dash_load(void)
 			fprintf(stderr, "dash: more than %d pages, the rest is left out\n", MAX_VIEWS);
 			break;
 		}
-		b = lv_button_create(nav);
-		lv_obj_set_size(b, S(icons_only ? 64 : 96), BAR_H - S(8));
+		subview[nviews] = nviews && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "subview"));
+		bool right = nviews && !subview[nviews] &&
+			     cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "secondary_nav"));
+
+		if (right)
+			secondary_count++;
+		b = lv_button_create(right ? secondary : nav);
+		lv_obj_set_size(b, right ? S(54) : S(icons_only ? 64 : 96), BAR_H - S(8));
 		lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_STATE_CHECKED);
 		lv_obj_set_style_bg_opa(b, 60, LV_STATE_CHECKED);
@@ -4178,9 +4202,9 @@ void dash_load(void)
 		lv_obj_add_event_cb(b, on_nav, LV_EVENT_CLICKED, (void *)(intptr_t)nviews);
 		/* down to the screen edge: a tap on the name often comes in below
 		   the panel's range and ends up on the bottom row (#34) */
-		lv_obj_set_ext_click_area(b, S(5));
+		lv_obj_set_ext_click_area(b, right ? 0 : S(5));
 		l = text(b, i_mid, C_TEXT, mdi(icon, "mdi:view-dashboard"));
-		if (icons_only) {
+		if (right || icons_only) {
 			lv_obj_center(l);
 		} else {
 			lv_obj_align(l, LV_ALIGN_TOP_MID, 0, S(6));
@@ -4191,7 +4215,6 @@ void dash_load(void)
 			lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -S(4));
 		}
 		navbtn[nviews] = b;
-		subview[nviews] = nviews && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(v, "subview"));
 		if (subview[nviews])
 			lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
 
@@ -4244,6 +4267,7 @@ void dash_load(void)
 		page_rows = FIT_ROWS;
 	}
 	pages_status(list);
+	layout_shortcuts(secondary_count);
 	dash_show(keep < nviews ? keep : 0);
 	if (was_dimmed)
 		dash_dim(true);
@@ -4381,6 +4405,14 @@ void dash_init(lv_obj_t *parent)
 	lv_obj_set_style_pad_hor(mqtt_icon, S(5), 0);
 	lv_obj_set_style_pad_ver(mqtt_icon, 2, 0);
 	lv_obj_center(mqtt_icon);
+
+	/* Secondary pages have their own scroll area next to WiFi. */
+	secondary = box(bar, 0, BAR_H);
+	lv_obj_add_flag(secondary, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_set_scroll_dir(secondary, LV_DIR_HOR);
+	lv_obj_set_scrollbar_mode(secondary, LV_SCROLLBAR_MODE_OFF);
+	lv_obj_set_flex_flow(secondary, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(secondary, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
 	content = box(parent, SCREEN_W, SCREEN_H - BAR_H);
 	lv_obj_set_pos(content, 0, 0);

@@ -381,7 +381,7 @@ function render() {
   const vl = $('#views');
   vl.replaceChildren(...dash.views.flatMap((v, i) => [el('li', { className: i === cur && !curDim ? 'on' : '', onclick: () => selectView(i) },
     el('span', { className: 't' }, el('span', { textContent: v.title || T`Page ${i + 1}`, translate: false }),
-      ...(v.subview && i ? [el('small', { textContent: T('from a card') })] : [])),
+      ...(i && (v.subview || v.secondary_nav) ? [el('small', { textContent: T(v.subview ? 'from a card' : 'Secondary navigation') })] : [])),
     iconBtn('↑', 'Move up', () => { move(dash.views, i, -1); if (cur === i) cur--; else if (cur === i - 1) cur++; }),
     iconBtn('↓', 'Move down', () => { move(dash.views, i, 1); if (cur === i) cur++; else if (cur === i + 1) cur--; }),
     iconBtn('✕', 'Remove this page', () => {
@@ -430,13 +430,20 @@ function render() {
       };
       return el('label', { className: 'check' }, cb, el('span', { textContent: 'Different page when the screen is dimmed' }));
     })()] : [(() => {
-      const cb = el('input', { type: 'checkbox', checked: !!v.subview });
-      cb.onchange = () => {
-        if (cb.checked) { v.subview = true; pagePath(v); } else delete v.subview;
+      const mode = v.subview ? 'card' : v.secondary_nav ? 'secondary' : 'main';
+      const select = el('select', { id: 'page-nav' },
+        [['main', 'Main navigation'], ['secondary', 'Secondary navigation · icon next to WiFi'], ['card', 'Only from a card']]
+          .map(([value, name]) => el('option', { value, textContent: T(name), selected: value === mode })));
+      select.onchange = () => {
+        delete v.secondary_nav;
+        delete v.subview;
+        if (select.value === 'secondary') v.secondary_nav = true;
+        if (select.value === 'card') { v.subview = true; pagePath(v); }
         dirty(); render();
+        $('#page-nav').focus();
       };
-      return el('div', {}, el('label', { className: 'check' }, cb, el('span', { textContent: 'Not in the navigation bar, only opened from a card' })),
-        el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' }));
+      return el('div', {}, el('label', { textContent: 'Page navigation' }, select),
+        ...(v.subview ? [el('p', { className: 'hint', textContent: 'Give a tile "Open a page" under "When tapped" to open it. Back with a page in the bar, or by itself after a while (Screen, Other).' })] : []));
     })()]), hideBarBox(v));
   }
 
