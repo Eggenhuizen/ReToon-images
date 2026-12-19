@@ -4360,7 +4360,9 @@ void dash_init(lv_obj_t *parent)
 	b = nav_wifi = box(bar, S(50), BAR_H);
 	lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_add_event_cb(b, on_wifi, LV_EVENT_CLICKED, NULL);
+	/* CLICKED also fires on release after a long press. */
+	lv_obj_add_event_cb(b, on_wifi, LV_EVENT_SHORT_CLICKED, NULL);
+	lv_obj_add_event_cb(b, on_info, LV_EVENT_LONG_PRESSED, NULL);
 	wifi_icon = text(b, i_mid, C_MUTED, mdi("mdi:wifi-strength-4", "w"));
 	lv_obj_center(wifi_icon);
 
